@@ -120,148 +120,220 @@
   "food": [
     {
       "category": "Shareables",
+      "description": "Happy hour: goat-marked items $6 each.",
       "items": [
         {
-          "name": "Basket of Seasoned Fries or Tots",
-          "description": "Cajun or Old Bay (+1), Truffle (+2).",
-          "price": 6
+          "name": "Hot Honey Chicken Gyoza",
+          "description": "Six crisp chicken dumplings with whipped goat cheese, hot honey, and scallions.",
+          "price": 13,
+          "tags": [
+            "new",
+            "kennett"
+          ]
         },
         {
-          "name": "Soft Pretzel Sticks",
-          "description": "Warm baked pretzel sticks brushed with butter and salt, served with our house beer-cheese.",
-          "price": 12
-        },
-        {
-          "name": "Fried Pickles",
-          "description": "Breaded pickle spears served with ranch dipping sauce.",
-          "price": 12
-        },
-        {
-          "name": "Mozzarella Sticks",
-          "description": "Crispy fried mozzarella served with warm marinara.",
-          "price": 12
+          "name": "Buffalo Cauliflower Bites",
+          "description": "Cauliflower in house-made tempura batter using our Goat Lager beer, tossed in Buffalo sauce over crunchy greens. Ranch or blue cheese on the side.",
+          "price": 12,
+          "tags": [
+            "vegetarian",
+            "new",
+            "kennett"
+          ]
         },
         {
           "name": "Cheesesteak Egg Rolls",
-          "description": "Crispy egg rolls stuffed with shaved steak, onions, and cheese. Served with sweet red chili sauce.",
-          "price": 13
+          "description": "Three crispy egg rolls filled with steak, onions, and cheese. Sweet Chili sauce on the side.",
+          "price": 13,
+          "tags": [
+            "kennett"
+          ]
         },
         {
-          "name": "The Herd Nachos",
-          "description": "House-made tortilla chips topped with beer cheese, pico de gallo, jalapeños, and sour cream. Add Chicken (+3). Add Shrimp (+4).",
-          "price": 13
+          "name": "Buffalo Chicken Egg Rolls",
+          "description": "Three crispy chicken egg rolls drizzled with Buffalo sauce. Ranch or blue cheese on the side.",
+          "price": 13,
+          "tags": [
+            "new"
+          ]
         },
         {
-          "name": "Maple Roasted Brussels",
-          "description": "Brussels sprouts tossed with bacon, maple balsamic glaze, and parmesan.",
-          "price": 13
+          "name": "Jalapeño Poppers",
+          "description": "Six crisp cheese-filled jalapeños with cilantro crema.",
+          "price": 12,
+          "tags": [
+            "vegetarian",
+            "new"
+          ]
+        },
+        {
+          "name": "Fried Pickle Spears",
+          "description": "Six crispy pickle spears with ranch for dipping.",
+          "price": 12,
+          "tags": [
+            "vegetarian",
+            "happyHour"
+          ]
+        },
+        {
+          "name": "Seasoned Fresh-Cut Fries or Tots",
+          "description": "Choose house seasoning or Old Bay.",
+          "price": 7,
+          "tags": [
+            "vegetarian",
+            "ngi",
+            "happyHour"
+          ]
         },
         {
           "name": "BBQ Pulled Pork Loaded Fries or Tots",
-          "description": "Fresh-cut fries or tots loaded with shredded cheese, caramelized onions, scallions, and our pulled pork braised in-house with our chef's choice of beer, drizzled with BBQ sauce.",
+          "description": "Fresh-cut fries or tots topped with house beer-braised pulled pork, cheddar jack, caramelized onions, scallions, and BBQ sauce.",
           "price": 15
+        },
+        {
+          "name": "The Herd Nachos",
+          "description": "House tortilla chips, beer cheese, pico de gallo, jalapeños, and sour cream. Add grilled chicken +3 or grilled shrimp +4.",
+          "price": 13,
+          "tags": [
+            "vegetarian",
+            "ngi"
+          ]
+        },
+        {
+          "name": "Soft Pretzel Sticks",
+          "description": "Three warm soft pretzels brushed with butter and salt, served with house beer cheese.",
+          "price": 12,
+          "tags": [
+            "vegetarian",
+            "happyHour"
+          ]
+        },
+        {
+          "name": "Mozzarella Sticks",
+          "description": "Four hearty sticks served with warm marinara.",
+          "price": 12,
+          "tags": [
+            "vegetarian",
+            "happyHour"
+          ]
         }
       ]
     },
     {
       "category": "Wings",
+      "description": "Ask your server about our current Sauce of the Month.",
       "items": [
         {
           "name": "Classic Wings",
-          "description": "Bone-in wings tossed in your choice of sauce. Add a side of fries (+3) or tots (+4).",
-          "price": 13
+          "description": "Six bone-in wings tossed in your choice of sauce.",
+          "price": 13,
+          "tags": [
+            "ngi"
+          ]
         },
         {
           "name": "Boneless Wings",
-          "description": "Boneless wings tossed in your choice of sauce. Add a side of fries (+3) or tots (+4).",
+          "description": "A 1/2-pound portion of boneless wings tossed in your choice of sauce.",
           "price": 13
         }
       ]
     },
     {
       "category": "Smash Burgers",
+      "description": "Includes fresh-cut chips. Swap for fresh-cut fries (+1), tots (+2), or side salad (+2). Add a burger patty +3.",
       "items": [
         {
           "name": "Classic Smash",
-          "description": "Single or double (+2) smash patties with melted American cheese, lettuce, tomato, pickles, & our house secret sauce. Served with a side of fresh-cut fries. Sub Tots (+1) or Side Salad (+2).",
+          "description": "Smash patty with melted American cheese, lettuce, tomato, pickles, and house secret sauce on a toasted brioche bun.",
           "price": 14
         },
         {
-          "name": "BBQ Bacon Smash",
-          "description": "Single or double (+2) smash patties layered with sharp cheddar, crispy bacon, caramelized onion, and a smoky-sweet BBQ sauce. Served with a side of fresh-cut fries. Sub Tots (+1) or Side Salad (+2).",
-          "price": 16
-        },
-        {
           "name": "The Goat Smash",
-          "description": "Single or double (+2) smash patties topped with creamy goat cheese, crispy bacon, peppery arugula, and balsamic glaze on a toasted brioche bun. Served with a side of fresh-cut fries. Sub Tots (+1) or Side Salad (+2).",
+          "description": "Smash patty with goat cheese, crispy bacon, mixed greens, and maple-balsamic glaze on a toasted brioche bun.",
           "price": 16
         },
         {
-          "name": "Mushroom & Swiss Smash",
-          "description": "Single or double (+2) smash patties stacked with melty Swiss cheese, sweet caramelized onions, sautéed mushrooms, and a rich roasted-garlic aioli. Served with a side of fresh-cut fries. Sub Tots (+1) or Side Salad (+2).",
+          "name": "BBQ Bacon Smash",
+          "description": "Smash patty with sharp cheddar, crispy bacon, caramelized onions, and BBQ sauce on a toasted brioche bun.",
           "price": 16
         }
       ]
     },
     {
       "category": "Cheesesteaks",
-      "description": "Served with a side of fresh-cut fries. Sub tots (+1) or Side Salad (+2). All cheesesteaks also available as wraps.",
+      "description": "Includes fresh-cut chips. Swap for fresh-cut fries (+1), tots (+2), or side salad (+2).",
       "items": [
         {
           "name": "Classic Cheesesteak",
-          "description": "Thin-sliced steak, grilled onions, and melted American cheese piled high on a toasted roll. Substitute American cheese for Swiss Cheese or our House Beer Cheese (+1).",
+          "description": "Thin-sliced steak, grilled onions, and melted American cheese on a toasted roll.",
           "price": 16
         },
         {
-          "name": "Mushroom & Swiss Cheesesteak",
-          "description": "Thin-sliced steak topped with sautéed mushrooms, grilled onions, and melted Swiss on a toasted roll.",
-          "price": 17
-        },
-        {
           "name": "Classic Chicken Cheesesteak",
-          "description": "Thin-sliced chicken, grilled onions, and melted American cheese piled high on a toasted roll. Substitute American cheese for Swiss Cheese or our House Beer Cheese (+1).",
+          "description": "Shaved grilled chicken, grilled onions, and melted American cheese on a toasted roll.",
           "price": 16
         },
         {
           "name": "Buffalo Chicken Cheesesteak",
-          "description": "Shaved grilled chicken, tossed in classic buffalo sauce, mixed with crumbled blue cheese on a toasted roll. Substitute our House Beer Cheese (+1).",
+          "description": "Shaved grilled chicken tossed in Buffalo sauce with crumbled blue cheese on a toasted roll.",
           "price": 17
         }
       ]
     },
     {
-      "category": "Handhelds",
-      "description": "Served with house tortilla chips. Sub fries (+3), tots (+4), or side salad (+3).",
+      "category": "Chicken Sandwiches",
+      "description": "Includes fresh-cut chips. Swap for fresh-cut fries (+1), tots (+2), or side salad (+2).",
       "items": [
         {
-          "name": "B.A.L.T. Wrap",
-          "description": "Bacon, avocado, romaine lettuce, tomato, roasted garlic aioli served with house-made tortilla chips.",
-          "price": 14
+          "name": "Classic Chicken Sandwich",
+          "description": "Fried or grilled chicken with lettuce, tomato, pickles, and roasted garlic aioli on a toasted brioche bun.",
+          "price": 16,
+          "tags": [
+            "new"
+          ]
         },
         {
-          "name": "Strawberry Chickpea Wrap",
-          "description": "Fresh strawberries, crisp cucumber, chickpeas, shredded carrot, pepitas, dried cranberries, grated parmesan, and spring mix, wrapped in a flour tortilla with lemon vinaigrette.",
-          "price": 14
-        },
-        {
-          "name": "Pesto Chicken Wrap",
-          "description": "Pesto, grilled chicken, arugula, fresh mozzarella, tomato, wrapped in a flour tortilla.",
-          "price": 15
-        },
-        {
-          "name": "Hot Dogs & Fries",
-          "description": "Two 1/4 pound hot dogs served with a side of fries. Sub Tots (+1).",
-          "price": 13
+          "name": "Hot Honey Fried Chicken Sandwich",
+          "description": "Crispy fried chicken glazed with hot honey, crunchy ranch slaw, and pickles on a toasted brioche bun.",
+          "price": 17,
+          "tags": [
+            "new"
+          ]
         }
       ]
     },
     {
-      "category": "Tacos",
+      "category": "Salads",
+      "description": "Add grilled chicken +3 or grilled shrimp +4.",
       "items": [
         {
-          "name": "Street Tacos",
-          "description": "Two tacos with your choice of cilantro-lime chicken, chipotle-honey shrimp, or veggie with mushrooms, peppers, and onions, topped with onion, cilantro, and radish, and served with a lime wedge.",
-          "price": 8
+          "name": "In the Rough",
+          "description": "Roasted squash and tomatoes, crunchy kale and shaved cabbage, chickpeas, goat cheese, candied pecans, and house balsamic vinaigrette.",
+          "price": 16,
+          "tags": [
+            "vegetarian",
+            "ngi",
+            "new",
+            "kennett"
+          ]
+        },
+        {
+          "name": "Clubhouse Salad",
+          "description": "Chopped romaine and mixed greens with tomatoes, red onion, cheddar, and crispy bacon. Your choice of dressing: Ranch, Blue Cheese, Caesar, Lemon Vinaigrette, or Balsamic Vinaigrette.",
+          "price": 16,
+          "tags": [
+            "ngi",
+            "new",
+            "kennett"
+          ]
+        },
+        {
+          "name": "Classic Caesar",
+          "description": "Romaine, shaved Parmesan, garlic croutons, and creamy Caesar dressing.",
+          "price": 14,
+          "tags": [
+            "vegetarian"
+          ]
         }
       ]
     },
@@ -269,58 +341,101 @@
       "category": "Flatbreads",
       "items": [
         {
-          "name": "Classic Margherita",
-          "description": "Fresh sliced mozzarella, tomato, shredded basil, finished with a balsamic glaze.",
-          "price": 15
+          "name": "Winter Harvest",
+          "description": "Roasted squash, tangy goat cheese, kale, and candied pecans, finished with maple-balsamic glaze.",
+          "price": 17,
+          "tags": [
+            "vegetarian",
+            "new"
+          ]
         },
         {
-          "name": "Garden Harvest",
-          "description": "Warm flatbread topped with creamy goat cheese, roasted yams, pickled red onion, fresh arugula, and a maple-balsamic drizzle.",
-          "price": 16
+          "name": "Classic Margherita",
+          "description": "Fresh mozzarella, sliced tomato, basil, and balsamic glaze.",
+          "price": 16,
+          "tags": [
+            "vegetarian"
+          ]
         },
         {
           "name": "BBQ Pulled Pork",
-          "description": "Warm flatbread topped with cheddar jack cheese, tender pulled pork, caramelized onions, scallions, BBQ sauce, and a maple-balsamic drizzle.",
-          "price": 17
+          "description": "House beer-braised pulled pork, cheddar jack, caramelized onions, scallions, and BBQ sauce.",
+          "price": 18
         }
       ]
     },
     {
-      "category": "Salads",
+      "category": "Handhelds",
+      "description": "Includes fresh-cut chips. Swap for fresh-cut fries (+1), tots (+2), or side salad (+2).",
       "items": [
         {
-          "name": "Classic Caesar",
-          "description": "Crisp romaine lettuce, shaved Parmesan, garlic croutons, and creamy Caesar dressing. Add grilled chicken (+3) or grilled shrimp (+4).",
-          "price": 13
+          "name": "Eagle Wrap",
+          "description": "Grilled chicken and bacon with mixed greens, cheddar cheese, pico de gallo, and chipotle ranch.",
+          "price": 17,
+          "tags": [
+            "new",
+            "kennett"
+          ],
+          "note": "For a veggie-friendly wrap, swap chicken for chickpeas and skip the bacon."
         },
         {
-          "name": "Blue Cheese & Pear",
-          "description": "Crisp romaine topped with smoky bacon, blue cheese crumbles, fresh pear, cucumber, and pickled red onion, finished with lemon vinaigrette and a maple-balsamic drizzle.",
-          "price": 16
+          "name": "Back Nine Toastie",
+          "description": "House beer-braised pulled pork, cheddar, caramelized onions, and BBQ sauce on grilled Texas toast.",
+          "price": 17,
+          "tags": [
+            "new",
+            "kennett"
+          ]
         },
         {
-          "name": "Spring Berry",
-          "description": "A bright, fresh salad of spring mix, mixed berries, goat cheese, red onion, and candied pecans, finished with strawberry vinaigrette.",
-          "price": 16
+          "name": "Local Links",
+          "description": "Locally made lamb sausage from MacCauley Suffolks in Atglen, PA, on a toasted brioche bun. Ask your server about today's preparation.",
+          "price": 15,
+          "tags": [
+            "new",
+            "kennett"
+          ]
+        },
+        {
+          "name": "Hot Dogs",
+          "description": "Two quarter-pound hot dogs.",
+          "price": 15
         }
       ]
     },
     {
-      "category": "Desserts",
+      "category": "Soup",
       "items": [
         {
-          "name": "Scoop of Ice Cream",
-          "description": "Now featuring ice cream from Hangry Bear Creamery in Kennett Square, PA. Choose from Vanilla, Chocolate, or Strawberry. Single - $4 / Double - $6."
+          "name": "French Onion Soup",
+          "description": "Caramelized onion soup topped with house-made Texas toast croutons and melted Swiss cheese.",
+          "price": 10,
+          "tags": [
+            "new"
+          ]
+        }
+      ]
+    },
+    {
+      "category": "Dessert",
+      "items": [
+        {
+          "name": "Cast-Iron Chocolate Chip Cookie",
+          "description": "A fresh baked chocolate chip cookie served warm in a cast-iron skillet, topped with a scoop of vanilla ice cream.",
+          "price": 11,
+          "tags": [
+            "vegetarian",
+            "new"
+          ]
         },
         {
-          "name": "Soda Float",
-          "description": "A classic treat - a scoop of Hangry Bear vanilla ice cream topped with your choice of root beer, Coke, or Diet Coke.",
-          "price": 7
-        },
-        {
-          "name": "Beer Float",
-          "description": "A grown-up twist on a classic - a scoop of Hangry Bear vanilla ice cream topped with your choice of Tundra Buck or Irish Stout for a rich, creamy finish. *Contains alcohol.",
-          "price": 9
+          "name": "Vanilla Ice Cream",
+          "description": "A scoop of vanilla ice cream. Double scoop +3.",
+          "price": 5,
+          "tags": [
+            "vegetarian",
+            "new"
+          ]
         }
       ]
     }
@@ -330,10 +445,18 @@
     "description": "All meals served with a side of french fries and a fountain drink.",
     "price": 12,
     "items": [
-      { "name": "Mac & Cheese" },
-      { "name": "Cheeseburger Sliders" },
-      { "name": "Hot Dog" },
-      { "name": "Boneless Wings" }
+      {
+        "name": "Mac & Cheese"
+      },
+      {
+        "name": "Cheeseburger Sliders"
+      },
+      {
+        "name": "Hot Dog"
+      },
+      {
+        "name": "Boneless Wings"
+      }
     ]
   },
   "drinks": [
@@ -409,7 +532,11 @@
           "name": "Boardroom Spirits",
           "description": "Light, crisp, and refreshing ready-to-drink cocktails crafted by Boardroom Spirits in Lansdale, PA. Vodka Soda available in Pineapple Mango, Cherry Berry, Orange Citrus, and Cranberry Lime.",
           "price": 9,
-          "varieties": ["Vodka Soda (4.5%)", "Iced Tea & Vodka (4.5%)", "Crimson Crush Lemonade (5%)"],
+          "varieties": [
+            "Vodka Soda (4.5%)",
+            "Iced Tea & Vodka (4.5%)",
+            "Crimson Crush Lemonade (5%)"
+          ],
           "logo": "/images/boardroom-spirits-logo.png",
           "logoAlt": "Boardroom Spirits"
         },
@@ -417,7 +544,9 @@
           "name": "Stateside Super Lyte",
           "description": "A crisp, light vodka + ade ready-to-drink canned cocktail from Stateside. Multiple flavors available.",
           "price": 9,
-          "varieties": ["Vodka + Ade (4.5%)"],
+          "varieties": [
+            "Vodka + Ade (4.5%)"
+          ],
           "logo": "/images/stateside-logo.jpg",
           "logoAlt": "Stateside"
         }
@@ -468,7 +597,11 @@
           "name": "Athletic Brewing",
           "description": "Award-winning, craft non-alcoholic beers for those who want the full flavor of a craft brew without the alcohol.",
           "price": 6,
-          "varieties": ["Run Wild (IPA)", "Free Wave (Hazy IPA)", "Upside Dawn (Golden Ale)"],
+          "varieties": [
+            "Run Wild (IPA)",
+            "Free Wave (Hazy IPA)",
+            "Upside Dawn (Golden Ale)"
+          ],
           "logo": "/images/athletic-brewing-logo.jpg",
           "logoAlt": "Athletic Brewing Co."
         },
@@ -476,19 +609,35 @@
           "name": "Soft Drinks",
           "description": "We serve a variety of Coca-Cola products. Refills are $1.50.",
           "price": 3,
-          "varieties": ["Classic Coke", "Diet Coke", "Sprite", "Root Beer", "Iced Tea (Unsweetened)", "Lemonade", "Cranberry Juice", "Club Soda", "Ginger Ale"],
+          "varieties": [
+            "Classic Coke",
+            "Diet Coke",
+            "Sprite",
+            "Root Beer",
+            "Iced Tea (Unsweetened)",
+            "Lemonade",
+            "Cranberry Juice",
+            "Club Soda",
+            "Ginger Ale"
+          ],
           "logo": "/images/coca-cola-logo.png",
           "logoAlt": "Coca-Cola"
         },
         {
-  "name": "Nitro Cold Brew Coffee",
-      "description": "We proudly serve locally roasted and brewed cold brew coffee from Dript Coffee Co. Served on Nitro for a deliciously smooth and refreshing pour every time.",
-      "price": 8,
-      "logo": "/images/dript-coffee-logo.webp",
-      "logoAlt": "Dript Coffee Company"
-      }
+          "name": "Nitro Cold Brew Coffee",
+          "description": "We proudly serve locally roasted and brewed cold brew coffee from Dript Coffee Co. Served on Nitro for a deliciously smooth and refreshing pour every time.",
+          "price": 8,
+          "logo": "/images/dript-coffee-logo.webp",
+          "logoAlt": "Dript Coffee Company"
+        }
       ]
     }
   ],
-  "sauces": ["Mango Habanero", "Kickin' Bourbon", "Sweet Red Chili", "Classic BBQ", "Classic Buffalo", "Nashville Hot", "Hot Honey", "Garlic Parmesan"]
+  "sauces": [
+    "Buffalo",
+    "Classic BBQ",
+    "Kickin' Bourbon",
+    "Mango Habanero",
+    "Sweet Chili"
+  ]
 }
