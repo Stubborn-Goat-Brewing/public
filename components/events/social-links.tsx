@@ -1,17 +1,18 @@
 "use client"
 
 import type { MouseEvent } from "react"
-import { Facebook, Globe, Instagram, Link2, Music2, Youtube } from "lucide-react"
+import { Globe, Link2, Music2 } from "lucide-react"
+import { FacebookIcon, InstagramIcon, YoutubeIcon } from "@/components/brand-icons"
 import { cn } from "@/lib/utils"
 
 export type SocialLink = { label: string; url: string }
 
-/** Picks a lucide icon for a social platform label; falls back to a link icon. */
+/** Picks an icon for a social platform label; falls back to a link icon. */
 function iconFor(label: string) {
   const key = label.toLowerCase()
-  if (key.includes("instagram")) return Instagram
-  if (key.includes("facebook")) return Facebook
-  if (key.includes("youtube")) return Youtube
+  if (key.includes("instagram")) return InstagramIcon
+  if (key.includes("facebook")) return FacebookIcon
+  if (key.includes("youtube")) return YoutubeIcon
   if (key.includes("website")) return Globe
   if (
     key.includes("spotify") ||

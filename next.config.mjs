@@ -7,9 +7,6 @@ const nextConfig = {
     // Enable Next.js image optimization (AVIF/WebP) to improve LCP, a Core Web Vital.
     formats: ["image/avif", "image/webp"],
   },
-  eslint: {
-    ignoreDuringBuilds: true,
-  },
   async redirects() {
     return [
       // The single /menu page was split into /drinks and /food. Preserve the
