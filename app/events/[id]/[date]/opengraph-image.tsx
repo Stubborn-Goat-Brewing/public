@@ -30,10 +30,11 @@ async function loadLogo(): Promise<string | null> {
 export default async function Image({
   params,
 }: {
-  params: { id: string; date: string }
+  params: Promise<{ id: string; date: string }>
 }) {
+  const { id, date } = await params
   const [event, logo] = await Promise.all([
-    fetchEventOccurrence(params.id, params.date),
+    fetchEventOccurrence(id, date),
     loadLogo(),
   ])
 

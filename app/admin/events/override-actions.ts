@@ -79,7 +79,7 @@ export async function saveOccurrenceOverride(input: unknown): Promise<Result> {
   revalidatePath(`/admin/events/${v.eventId}`)
   revalidatePath("/admin/events")
   revalidatePath("/")
-  revalidateTag(EVENTS_CACHE_TAG)
+  revalidateTag(EVENTS_CACHE_TAG, "max")
   return { ok: true }
 }
 
@@ -102,6 +102,6 @@ export async function clearOccurrenceOverride(
   revalidatePath(`/admin/events/${eventId}`)
   revalidatePath("/admin/events")
   revalidatePath("/")
-  revalidateTag(EVENTS_CACHE_TAG)
+  revalidateTag(EVENTS_CACHE_TAG, "max")
   return { ok: true }
 }

@@ -23,7 +23,7 @@ import { SITE_NAME, SOCIAL_LINKS, absoluteUrl } from "@/lib/seo/site"
 export const revalidate = 600
 
 interface EventPageProps {
-  params: { id: string; date: string }
+  params: Promise<{ id: string; date: string }>
 }
 
 /** Strips HTML tags and collapses whitespace for use in meta descriptions. */
@@ -58,7 +58,8 @@ function labelFromUrl(url: string): string {
 }
 
 export async function generateMetadata({ params }: EventPageProps): Promise<Metadata> {
-  const event = await fetchEventOccurrence(params.id, params.date)
+  const { id, date } = await params
+  const event = await fetchEventOccurrence(id, date)
 
   if (!event) {
     return {
@@ -95,7 +96,8 @@ export async function generateMetadata({ params }: EventPageProps): Promise<Meta
 }
 
 export default async function EventPage({ params }: EventPageProps) {
-  const event = await fetchEventOccurrence(params.id, params.date)
+  const { id, date } = await params
+  const event = await fetchEventOccurrence(id, date)
 
   if (!event) notFound()
 

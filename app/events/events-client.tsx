@@ -23,9 +23,8 @@ import {
   Check,
   ExternalLink,
   Link2,
-  Facebook,
-  Instagram,
 } from "lucide-react"
+import { FacebookIcon as Facebook, InstagramIcon as Instagram } from "@/components/brand-icons"
 import type { CalendarEvent as Event } from "@/lib/events/types"
 import {
   compareOccurrences,
