@@ -35,7 +35,7 @@ const TAG_BADGES: Record<DisplayedTag, { label: string; title: string; className
       "No gluten-containing ingredients. Base recipe only. Shared kitchen/fryers: cross-contact possible; not guaranteed gluten-free.",
   },
   happyHour: {
-    label: "Happy Hour $6",
+    label: "HH",
     title: "Happy hour price: $6",
     className: "border-primary bg-primary text-primary-foreground",
     description: "Marked shareables are $6 each during happy hour.",
