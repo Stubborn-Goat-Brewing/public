@@ -41,7 +41,7 @@ const TAG_BADGES: Record<DisplayedTag, { label: string; title: string; className
     description: "Marked shareables are $6 each during happy hour.",
   },
   kennett: {
-    label: "KSQ Feature",
+    label: "KSQ",
     title: "Kennett Square feature",
     className: "border-promo bg-promo text-promo-foreground",
     description:
