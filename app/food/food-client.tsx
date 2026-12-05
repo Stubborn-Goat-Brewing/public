@@ -36,9 +36,9 @@ const TAG_BADGES: Record<DisplayedTag, { label: string; title: string; className
   },
   happyHour: {
     label: "HH",
-    title: "Happy hour price: $6",
+    title: "Happy hour price: $5",
     className: "border-primary bg-primary text-primary-foreground",
-    description: "Marked shareables are $6 each during happy hour.",
+    description: "Marked shareables are $5 each during happy hour.",
   },
   kennett: {
     label: "KSQ",
@@ -127,14 +127,7 @@ export function FoodClient() {
       <SiteHeader />
 
       <main className="flex-1">
-        <div className="container pt-8 md:pt-10 pb-4">
-          <div className="text-center">
-            <h1 className="text-4xl font-bold tracking-tight sm:text-5xl mb-3">Food</h1>
-            <p className="text-muted-foreground max-w-2xl mx-auto">
-              Fresh, made-to-order shareables, smash burgers, cheesesteaks, and more to pair with our craft beer.
-            </p>
-          </div>
-        </div>
+        <h1 className="sr-only">Food Menu</h1>
 
         <div className="pb-8 md:pb-12">
           {menuData.food.map((section, idx) => (
