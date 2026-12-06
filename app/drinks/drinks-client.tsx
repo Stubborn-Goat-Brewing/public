@@ -91,14 +91,8 @@ export function DrinksClient() {
       <SiteHeader />
 
       <main className="flex-1">
-        <div className="container pt-8 md:pt-10 pb-4">
-          <div className="text-center">
-            <h1 className="text-4xl font-bold tracking-tight sm:text-5xl mb-3">Drinks</h1>
-            <p className="text-muted-foreground max-w-2xl mx-auto">
-              House-brewed beer on tap, craft cocktails, PA-made wine, and non-alcoholic options.
-            </p>
-          </div>
-        </div>
+  <h1 className="sr-only">Drinks</h1>
+
 
         {/* Beer */}
         <section id="beer" className="scroll-mt-24 pt-4 md:pt-6 pb-8 md:pb-12">
