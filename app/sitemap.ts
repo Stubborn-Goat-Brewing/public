@@ -67,7 +67,9 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
 
     for (const event of events) {
       if (event.updatedAt) {
-        latestEventUpdate = latest(latestEventUpdate ?? 0, event.updatedAt).toISOString()
+        latestEventUpdate = latestEventUpdate
+          ? latest(latestEventUpdate, event.updatedAt).toISOString()
+          : new Date(event.updatedAt).toISOString()
       }
     }
 

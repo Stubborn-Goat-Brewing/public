@@ -94,7 +94,7 @@ export default function RootLayout({
   children: React.ReactNode
 }) {
   return (
-    <html lang="en" suppressHydrationWarning className="scroll-smooth bg-background">
+    <html lang="en" suppressHydrationWarning data-scroll-behavior="smooth" className="scroll-smooth bg-background">
       <body className={inter.className}>
         <JsonLd data={[getBusinessJsonLd(), getWebSiteJsonLd()]} />
         <GoogleAnalytics />

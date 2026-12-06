@@ -81,7 +81,7 @@ function revalidateEventSurfaces() {
   revalidatePath("/events")
   revalidatePath("/")
   // Bust the cached homepage "Upcoming Events" feed so edits show immediately.
-  revalidateTag(EVENTS_CACHE_TAG)
+  revalidateTag(EVENTS_CACHE_TAG, "max")
 }
 
 const UNAUTHORIZED: ActionResult = {

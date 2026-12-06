@@ -427,7 +427,7 @@ export function EventForm({
                     type="number"
                     min={1}
                     max={52}
-                    value={values.recurrence_interval ?? 1}
+                    value={String(values.recurrence_interval ?? 1)}
                     onChange={(e) =>
                       set("recurrence_interval", e.target.value as unknown as number)
                     }

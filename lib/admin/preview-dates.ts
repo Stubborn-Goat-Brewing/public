@@ -38,6 +38,7 @@ export function previewOccurrences(
     price_text: row.price_text,
     is_featured: row.is_featured,
     is_cancelled: row.is_cancelled,
+    updated_at: null,
     event_types: null,
   }
 
