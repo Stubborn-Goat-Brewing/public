@@ -36,7 +36,7 @@ import {
   formatDateTime,
   formatOrderQty,
   groupBy,
-  localInputToIso,
+  todayDateInput,
   toOrderUnit,
   type OrderStatus,
   type OrderUnit,
@@ -160,7 +160,9 @@ export function OrderSheet({
   const [pending, startTransition] = useTransition()
 
   const mode = order.status
-  const groups = groupBy(lines, (l) => l.vendor)
+  // Once ordering is complete, items entered as 0 are no longer part of the order.
+  const shownLines = mode === "open" ? lines : lines.filter((l) => (l.ordered_qty ?? 0) > 0)
+  const groups = groupBy(shownLines, (l) => l.vendor)
   const unrecorded = lines.filter((l) => l.ordered_qty === null).length
   const missingReason = lines.filter((l) => l.ordered_qty === 0 && !l.not_ordered_reason).length
   const toReceive = lines.filter((l) => (l.ordered_qty ?? 0) > 0)
@@ -240,7 +242,7 @@ export function OrderSheet({
     }
     const each = qty === null ? null : toUnits(qty, line.ordered_unit ?? "each", line.units_per_case)
     if (each === line.received_qty) return
-    const at = localInputToIso(groupTimes[line.vendor] ?? "")
+    const at = qty === null ? null : dateInputToIso(groupTimes[line.vendor] || todayDateInput())
     setSaveState((s) => ({ ...s, [line.id]: "saving" }))
     const result = await recordReceiptLine({ lineId: line.id, qty, at })
     if (!result?.ok) {
@@ -248,10 +250,7 @@ export function OrderSheet({
       toast.error(result?.error ?? "Could not save.")
       return
     }
-    patchLine(line.id, {
-      received_qty: each,
-      received_at: qty === null ? null : (at ?? new Date().toISOString()),
-    })
+    patchLine(line.id, { received_qty: each, received_at: at })
     setSaveState((s) => ({ ...s, [line.id]: "saved" }))
   }
 
@@ -336,11 +335,11 @@ export function OrderSheet({
                 <div className="flex flex-wrap items-end gap-2">
                   <div className="flex flex-col gap-1">
                     <Label htmlFor={timeId} className="text-xs text-muted-foreground">
-                      {mode === "open" ? "Date ordered (required)" : "Received at (blank = now)"}
+                      {mode === "open" ? "Date ordered (required)" : "Date received (blank = today)"}
                     </Label>
                     <Input
                       id={timeId}
-                      type={mode === "open" ? "date" : "datetime-local"}
+                      type="date"
                       className="h-9 w-auto"
                       required={mode === "open"}
                       aria-required={mode === "open" ? true : undefined}
@@ -708,7 +707,7 @@ function OrderLineRow({
             <span className="font-medium tabular-nums text-foreground">
               {formatOrderQty(line.received_qty ?? 0, line.ordered_unit, line.units_per_case)}
             </span>
-            <span className="block text-xs text-muted-foreground">{formatDateTime(line.received_at)}</span>
+            <span className="block text-xs text-muted-foreground">{formatDate(line.received_at)}</span>
             {variance ? (
               <span className={cn("block text-xs", variance < 0 ? "text-destructive" : "text-muted-foreground")}>
                 {variance > 0 ? `+${variance}` : variance} ea vs ordered
@@ -739,7 +738,7 @@ function Stat({ label, value, hint }: { label: string; value: React.ReactNode; h
 
 const STEPS: { status: OrderStatus; label: string; detail: string }[] = [
   { status: "open", label: "Order", detail: "Record quantity and time ordered" },
-  { status: "ordered", label: "Receive", detail: "Record quantity and time received" },
+  { status: "ordered", label: "Receive", detail: "Record quantity and date received" },
   { status: "closed", label: "Closed", detail: "Locked for history" },
 ]
 

@@ -139,6 +139,11 @@ export function dateInputToIso(value: string): string | null {
   return Number.isNaN(date.getTime()) ? null : date.toISOString()
 }
 
+/** Today's date in the inventory timezone, as a `date` input value (YYYY-MM-DD). */
+export function todayDateInput(): string {
+  return new Intl.DateTimeFormat("en-CA", { timeZone: INVENTORY_TZ }).format(new Date())
+}
+
 /** Converts a `datetime-local` value (browser local time) to ISO, or null when blank. */
 export function localInputToIso(value: string): string | null {
   if (!value || !value.includes("T")) return null
