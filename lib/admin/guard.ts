@@ -1,73 +1,89 @@
+import { cache } from "react"
 import { redirect } from "next/navigation"
 import type { SupabaseClient } from "@supabase/supabase-js"
 import { createSessionClient } from "@/lib/supabase/session"
+import { hasAny, type Permission } from "@/lib/admin/permissions"
 
 export interface AdminSession {
   userId: string
   email: string
+  displayName: string | null
+  roles: string[]
+  permissions: Permission[]
   supabase: SupabaseClient
 }
 
-/**
- * Authorization boundary for the admin area.
- *
- * Every admin page and server action must call this. Middleware only checks
- * that *a* session exists; this verifies the user is actually in
- * `admin_users`.
- *
- * Membership is read from the `admin_users` table rather than from
- * `user.user_metadata`, because user metadata is writable by the user
- * themselves via `supabase.auth.updateUser()` - a metadata `is_admin` flag
- * would be self-grantable by any signed-up user.
- */
-export async function requireAdmin(): Promise<AdminSession> {
-  const supabase = await createSessionClient()
-
-  const {
-    data: { user },
-  } = await supabase.auth.getUser()
-
-  if (!user) redirect("/admin/login")
-
-  const { data: adminRow } = await supabase
-    .from("admin_users")
-    .select("user_id, email")
-    .eq("user_id", user.id)
-    .maybeSingle()
-
-  if (!adminRow) {
-    // Authenticated but not an admin. Sign them out so they are not stuck in a
-    // redirect loop with a valid-but-useless session.
-    await supabase.auth.signOut()
-    redirect("/admin/login?error=not_authorized")
-  }
-
-  return {
-    userId: user.id,
-    email: user.email ?? adminRow.email,
-    supabase,
-  }
+interface StaffProfileRow {
+  user_id: string
+  email: string
+  display_name: string | null
+  is_active: boolean
+  roles: string[]
+  permissions: Permission[]
 }
 
 /**
- * Non-redirecting variant for server actions, which should return a typed error
- * instead of throwing a redirect mid-mutation.
+ * Loads the signed-in staff member once per request.
+ *
+ * Roles and permissions come from `my_staff_profile()`, which reads the
+ * `admin_users` / `admin_user_roles` tables. Never derive them from
+ * `user_metadata`: users can write their own metadata, so a metadata flag
+ * would be self-grantable.
  */
-export async function getAdminSession(): Promise<AdminSession | null> {
+const loadSession = cache(async (): Promise<AdminSession | "signed_out" | "not_staff"> => {
   const supabase = await createSessionClient()
-
   const {
     data: { user },
   } = await supabase.auth.getUser()
-  if (!user) return null
+  if (!user) return "signed_out"
 
-  const { data: adminRow } = await supabase
-    .from("admin_users")
-    .select("user_id, email")
-    .eq("user_id", user.id)
-    .maybeSingle()
+  const { data } = await supabase.rpc("my_staff_profile")
+  const profile = data as StaffProfileRow | null
+  if (!profile || !profile.is_active || profile.roles.length === 0) return "not_staff"
 
-  if (!adminRow) return null
+  return {
+    userId: user.id,
+    email: user.email ?? profile.email,
+    displayName: profile.display_name,
+    roles: profile.roles,
+    permissions: profile.permissions,
+    supabase,
+  }
+})
 
-  return { userId: user.id, email: user.email ?? adminRow.email, supabase }
+/**
+ * Authorization boundary for admin pages. Pass the permission(s) the page
+ * needs; the user must hold at least one. Database RLS and RPC checks enforce
+ * the same permissions, so this is about showing the right page, not the only
+ * line of defense.
+ */
+export async function requireAdmin(permission?: Permission | Permission[]): Promise<AdminSession> {
+  const session = await loadSession()
+
+  if (session === "signed_out") redirect("/admin/login")
+  if (session === "not_staff") {
+    const supabase = await createSessionClient()
+    await supabase.auth.signOut()
+    redirect("/admin/login?error=not_authorized")
+  }
+  if (permission && !hasAny(session.permissions, permission)) redirect("/admin?denied=1")
+
+  return session
+}
+
+/**
+ * Non-redirecting variant for server actions. Returns null when the user is
+ * signed out, deactivated, or lacks the permission.
+ */
+export async function getAdminSession(permission?: Permission | Permission[]): Promise<AdminSession | null> {
+  const session = await loadSession()
+  if (typeof session === "string") return null
+  if (permission && !hasAny(session.permissions, permission)) return null
+  return session
+}
+
+/** For the shell/nav: the current user's permissions, or none when signed out. */
+export async function currentPermissions(): Promise<Permission[]> {
+  const session = await loadSession()
+  return typeof session === "string" ? [] : session.permissions
 }

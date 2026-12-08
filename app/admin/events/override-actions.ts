@@ -7,7 +7,7 @@ import { getAdminSession } from "@/lib/admin/guard"
 import { sanitizeHtml } from "@/lib/sanitize-html"
 import { EVENTS_CACHE_TAG } from "@/lib/events/fetch"
 
-const UNAUTHORIZED = "Your session expired. Sign in again." as const
+const UNAUTHORIZED = "You do not have permission to do that, or your session expired." as const
 
 type Result = { ok: boolean; error?: string }
 
@@ -51,7 +51,7 @@ const overrideSchema = z
  * editing the same date updates one row instead of failing on a duplicate.
  */
 export async function saveOccurrenceOverride(input: unknown): Promise<Result> {
-  const session = await getAdminSession()
+  const session = await getAdminSession("events.manage")
   if (!session) return { ok: false, error: UNAUTHORIZED }
 
   const parsed = overrideSchema.safeParse(input)
@@ -88,7 +88,7 @@ export async function clearOccurrenceOverride(
   eventId: string,
   date: string,
 ): Promise<Result> {
-  const session = await getAdminSession()
+  const session = await getAdminSession("events.manage")
   if (!session) return { ok: false, error: UNAUTHORIZED }
 
   const { error } = await session.supabase

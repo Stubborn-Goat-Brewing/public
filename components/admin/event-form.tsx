@@ -41,12 +41,21 @@ export type EventTypeOption = {
   detail_table: string | null
 }
 
+export type LocationOption = {
+  name: string
+  is_active: boolean
+}
+
+/** Stored on events that happen at every taproom. */
+const ALL_LOCATIONS = "All Locations"
+
 type FieldErrors = Record<string, string>
 
 export type EventFormProps = {
   mode: "create" | "edit"
   eventTypes: EventTypeOption[]
   artists: ArtistOption[]
+  locations: LocationOption[]
   initialValues: EventFormValues
   eventId?: string
   // The action can resolve without a value when Next fails to forward the
@@ -70,6 +79,7 @@ export function EventForm({
   mode,
   eventTypes,
   artists,
+  locations,
   initialValues,
   eventId,
   onSubmitAction,
@@ -623,9 +633,18 @@ export function EventForm({
                 <SelectValue placeholder="Choose a location" />
               </SelectTrigger>
               <SelectContent>
-                <SelectItem value="West Grove">West Grove</SelectItem>
-                <SelectItem value="Kennett Square">Kennett Square</SelectItem>
-                <SelectItem value="All Locations">All Locations</SelectItem>
+                {locations.map((location) => (
+                  <SelectItem key={location.name} value={location.name}>
+                    {location.name}
+                    {location.is_active ? "" : " (not open yet)"}
+                  </SelectItem>
+                ))}
+                {values.location &&
+                values.location !== ALL_LOCATIONS &&
+                !locations.some((l) => l.name === values.location) ? (
+                  <SelectItem value={values.location}>{values.location} (no longer listed)</SelectItem>
+                ) : null}
+                <SelectItem value={ALL_LOCATIONS}>{ALL_LOCATIONS}</SelectItem>
               </SelectContent>
             </Select>
           </div>

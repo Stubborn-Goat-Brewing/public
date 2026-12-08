@@ -1,5 +1,5 @@
 import type { SupabaseClient } from "@supabase/supabase-js"
-import type { EventTypeOption } from "@/components/admin/event-form"
+import type { EventTypeOption, LocationOption } from "@/components/admin/event-form"
 import type { ArtistOption } from "@/components/admin/artist-picker"
 
 /**
@@ -11,17 +11,19 @@ import type { ArtistOption } from "@/components/admin/artist-picker"
  */
 export async function loadFormOptions(
   supabase: SupabaseClient,
-): Promise<{ eventTypes: EventTypeOption[]; artists: ArtistOption[] }> {
-  const [typesResult, artistsResult] = await Promise.all([
+): Promise<{ eventTypes: EventTypeOption[]; artists: ArtistOption[]; locations: LocationOption[] }> {
+  const [typesResult, artistsResult, locationsResult] = await Promise.all([
     supabase
       .from("event_types")
       .select("id, name, slug, color_hex, text_color_hex, detail_table")
       .order("name"),
     supabase.from("artists").select("id, name, hometown, is_active").order("name"),
+    supabase.from("locations").select("name, is_active").order("sort_order"),
   ])
 
   return {
     eventTypes: (typesResult.data ?? []) as EventTypeOption[],
     artists: (artistsResult.data ?? []) as ArtistOption[],
+    locations: (locationsResult.data ?? []) as LocationOption[],
   }
 }

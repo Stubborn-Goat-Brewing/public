@@ -13,8 +13,8 @@ export interface LoginResult {
 
 /** Only allow relative in-app paths, so `?next=` cannot be used as an open redirect. */
 function safeNext(next: string | null): string {
-  if (!next) return "/admin/events"
-  if (!next.startsWith("/") || next.startsWith("//")) return "/admin/events"
+  if (!next) return "/admin"
+  if (!next.startsWith("/") || next.startsWith("//")) return "/admin"
   return next
 }
 

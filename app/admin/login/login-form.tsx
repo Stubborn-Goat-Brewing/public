@@ -13,7 +13,7 @@ const NOT_AUTHORIZED = "This account does not have admin access."
 
 export function LoginForm() {
   const searchParams = useSearchParams()
-  const next = searchParams.get("next") ?? "/admin/events"
+  const next = searchParams.get("next") ?? "/admin"
 
   const [error, setError] = useState<string | null>(
     searchParams.get("error") === "not_authorized" ? NOT_AUTHORIZED : null,

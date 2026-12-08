@@ -27,7 +27,7 @@ export interface AdminEventTypeRow {
 }
 
 export default async function AdminEventTypesPage() {
-  const { email, supabase } = await requireAdmin()
+  const { email, supabase } = await requireAdmin("events.manage")
 
   // The list is small (dozens), so we load it whole and tally usage in memory
   // rather than paying for a grouped aggregate.

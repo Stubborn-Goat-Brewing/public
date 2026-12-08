@@ -1,0 +1,87 @@
+import { notFound } from "next/navigation"
+import { requireAdmin } from "@/lib/admin/guard"
+import { loadStaffNames } from "@/lib/admin/staff-names"
+import { AdminShell } from "@/components/admin/admin-shell"
+import { CountSheet, type CountLine, type CountSheetCount } from "@/components/admin/inventory/count-sheet"
+
+export const metadata = {
+  title: "Inventory Count | Admin",
+  robots: { index: false, follow: false },
+}
+
+export const dynamic = "force-dynamic"
+
+export default async function CountDetailPage({ params }: { params: Promise<{ id: string }> }) {
+  const { id } = await params
+  if (!/^[0-9a-f-]{36}$/i.test(id)) notFound()
+  const { email, supabase } = await requireAdmin(["inventory.count", "inventory.manage"])
+
+  const { data: count } = await supabase
+    .from("inventory_counts")
+    .select(
+      "id, location_id, count_date, status, notes, source, created_by_email, submitted_at, submitted_by_email, updated_at, locations(name), purchase_orders(id, order_number)",
+    )
+    .eq("id", id)
+    .maybeSingle()
+  if (!count) notFound()
+
+  const [{ data: lines }, { data: previous }] = await Promise.all([
+    supabase
+      .from("inventory_count_lines")
+      .select(
+        "id, product_id, sku, brand, product_name, container_size, units_per_case, vendor, category, product_status, par_level, on_hand, on_order",
+      )
+      .eq("count_id", id)
+      .order("sort_order"),
+    supabase
+      .from("inventory_counts")
+      .select("id, count_date")
+      .eq("location_id", count.location_id)
+      .eq("status", "submitted")
+      .neq("id", id)
+      .lte("count_date", count.count_date)
+      .order("count_date", { ascending: false })
+      .order("submitted_at", { ascending: false })
+      .limit(1)
+      .maybeSingle(),
+  ])
+
+  // Last count's on-hand per product, shown next to each input as a sanity check.
+  const lastByProduct = new Map<string, number | null>()
+  if (previous) {
+    const { data: prevLines } = await supabase
+      .from("inventory_count_lines")
+      .select("product_id, on_hand")
+      .eq("count_id", previous.id)
+    for (const l of prevLines ?? []) lastByProduct.set(l.product_id as string, l.on_hand as number | null)
+  }
+
+  const location = Array.isArray(count.locations) ? count.locations[0] : count.locations
+  const po = Array.isArray(count.purchase_orders) ? count.purchase_orders[0] : count.purchase_orders
+  const nameOf = await loadStaffNames(supabase, [count.created_by_email, count.submitted_by_email])
+
+  const sheetCount: CountSheetCount = {
+    id: count.id,
+    status: count.status,
+    count_date: count.count_date,
+    notes: count.notes,
+    source: count.source,
+    location_name: (location as { name: string } | null)?.name ?? "—",
+    created_by_email: nameOf(count.created_by_email),
+    submitted_at: count.submitted_at,
+    submitted_by_email: nameOf(count.submitted_by_email),
+    previous_count_date: previous?.count_date ?? null,
+    order: po ? { id: po.id as string, order_number: po.order_number as number } : null,
+  }
+
+  const sheetLines: CountLine[] = (lines ?? []).map((l) => ({
+    ...(l as Omit<CountLine, "last_on_hand">),
+    last_on_hand: lastByProduct.get(l.product_id as string) ?? null,
+  }))
+
+  return (
+    <AdminShell email={email}>
+      <CountSheet key={`${count.status}-${count.updated_at}`} count={sheetCount} lines={sheetLines} />
+    </AdminShell>
+  )
+}
