@@ -5,6 +5,7 @@ import { z } from "zod"
 import { getAdminSession } from "@/lib/admin/guard"
 import { BAR_CATEGORIES, CONTAINER_SIZES, PRODUCT_STATUSES } from "@/lib/inventory/format"
 import { buildItemId, uniqueItemId } from "@/lib/inventory/sku"
+import { ACCOUNT_TYPES, isHttpUrl, MAX_VENDOR_CONTACTS, ORDERING_METHODS } from "@/lib/inventory/vendors"
 
 /**
  * Count and order mutations go through security-definer RPCs that enforce the
@@ -313,50 +314,110 @@ const optionalText = (max: number) =>
     .optional()
     .transform((v) => (v ? v : null))
 
-const vendorSchema = z.object({
-  id: uuid.optional(),
-  name: z.string().trim().min(1, "Enter a vendor name.").max(120),
-  code: z
-    .string()
-    .trim()
-    .toUpperCase()
-    .regex(/^[A-Z0-9]{2}$/, "Vendor code must be exactly two letters or numbers."),
-  contact_name: optionalText(120),
-  email: z
-    .string()
-    .trim()
-    .max(254)
-    .nullable()
-    .optional()
-    .transform((v) => (v ? v : null))
-    .refine((v) => v === null || z.string().email().safeParse(v).success, "Enter a valid email."),
+const optionalEmail = (message: string) =>
+  optionalText(254).refine((v) => v === null || z.string().email().safeParse(v).success, message)
+
+const contactSchema = z.object({
+  name: z.string().trim().min(1, "Enter a name for each contact.").max(120),
   phone: optionalText(40),
-  website: optionalText(300),
-  account_number: optionalText(80),
-  address: optionalText(500),
-  ordering_notes: optionalText(1000),
-  notes: optionalText(2000),
-  is_active: z.boolean(),
+  email: optionalEmail("Enter a valid email for each contact."),
 })
+
+const vendorSchema = z
+  .object({
+    id: uuid.optional(),
+    name: z.string().trim().min(1, "Enter a vendor name.").max(120),
+    code: z
+      .string()
+      .trim()
+      .toUpperCase()
+      .regex(/^[A-Z0-9]{2}$/, "Vendor code must be exactly two letters or numbers."),
+    ordering_url: optionalText(300).refine(
+      (v) => v === null || isHttpUrl(v),
+      "Enter the full ordering URL, starting with https://.",
+    ),
+    ordering_method: z.enum(ORDERING_METHODS).nullable(),
+    online_account_type: z.enum(ACCOUNT_TYPES).nullable(),
+    account_number: optionalText(80),
+    address: optionalText(500),
+    ordering_notes: optionalText(1000),
+    notes: optionalText(2000),
+    is_active: z.boolean(),
+    contacts: z.array(contactSchema).max(MAX_VENDOR_CONTACTS, `Add up to ${MAX_VENDOR_CONTACTS} contacts.`),
+    // Only sent when the admin enters or replaces the shared login. A blank
+    // password keeps the one already stored.
+    credentials: z
+      .object({
+        username: z.string().trim().min(1, "Enter the shared account username.").max(254),
+        password: z.string().max(512, "Password is too long."),
+      })
+      .nullable()
+      .optional(),
+  })
+  .transform((v) => ({
+    ...v,
+    online_account_type: v.ordering_method === "online" ? v.online_account_type : null,
+  }))
+  .refine((v) => v.ordering_method !== "online" || v.online_account_type !== null, {
+    message: "Choose whether the ordering site uses a shared or individual account.",
+  })
 
 export async function saveVendor(input: unknown): Promise<Result> {
   const session = await getAdminSession()
   if (!session) return UNAUTHORIZED
   const parsed = vendorSchema.safeParse(input)
   if (!parsed.success) return invalid(parsed)
-  const { id, ...fields } = parsed.data
+  const { id: existingId, contacts, credentials, ...fields } = parsed.data
   const { supabase } = session
 
+  let id = existingId
   if (id) {
     const { error } = await supabase.from("vendors").update(fields).eq("id", id)
     if (error) return { ok: false, error: vendorError(error) }
-    revalidateInventory()
-    return { ok: true, id }
+  } else {
+    const { data, error } = await supabase.from("vendors").insert(fields).select("id").single()
+    if (error) return { ok: false, error: vendorError(error) }
+    id = data.id as string
   }
-  const { data, error } = await supabase.from("vendors").insert(fields).select("id").single()
-  if (error) return { ok: false, error: vendorError(error) }
   revalidateInventory()
-  return { ok: true, id: data.id as string }
+
+  // The vendor row is saved at this point; later failures return its id so a
+  // retry updates it instead of inserting a duplicate.
+  const contactsResult = await supabase.rpc("save_vendor_contacts", { p_vendor_id: id, p_contacts: contacts })
+  if (contactsResult.error) return { ok: false, id, error: `Vendor saved, but contacts were not: ${contactsResult.error.message}` }
+
+  if (credentials && fields.online_account_type === "shared") {
+    const { error } = await supabase.rpc("set_vendor_ordering_credentials", {
+      p_vendor_id: id,
+      p_username: credentials.username,
+      p_password: credentials.password || null,
+    })
+    if (error) return { ok: false, id, error: `Vendor saved, but the shared login was not: ${error.message}` }
+  }
+  return { ok: true, id }
+}
+
+export async function revealVendorCredentials(
+  vendorId: unknown,
+): Promise<{ ok: true; username: string; password: string } | { ok: false; error: string }> {
+  const session = await getAdminSession()
+  if (!session) return { ok: false, error: UNAUTHORIZED.error! }
+  const parsed = uuid.safeParse(vendorId)
+  if (!parsed.success) return { ok: false, error: "Invalid vendor." }
+  const { data, error } = await session.supabase.rpc("get_vendor_ordering_credentials", { p_vendor_id: parsed.data })
+  if (error) return { ok: false, error: error.message }
+  const row = (data as { username: string; password: string }[] | null)?.[0]
+  if (!row) return { ok: false, error: "No shared login is stored for this vendor." }
+  revalidateInventory()
+  return { ok: true, username: row.username, password: row.password }
+}
+
+export async function clearVendorCredentials(vendorId: unknown): Promise<Result> {
+  const parsed = uuid.safeParse(vendorId)
+  if (!parsed.success) return invalid(parsed)
+  const result = await callRpc("clear_vendor_ordering_credentials", { p_vendor_id: parsed.data })
+  if (result.ok) revalidateInventory()
+  return result
 }
 
 export async function deleteVendor(id: unknown): Promise<Result> {

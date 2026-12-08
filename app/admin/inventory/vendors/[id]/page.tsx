@@ -4,7 +4,16 @@ import { requireAdmin } from "@/lib/admin/guard"
 import { AdminShell } from "@/components/admin/admin-shell"
 import { InventoryHeader, InventorySubnav } from "@/components/admin/inventory/inventory-subnav"
 import { ProductStatusBadge } from "@/components/admin/inventory/status-badge"
-import { EditVendorButton, type Vendor } from "@/components/admin/inventory/vendors-table"
+import { ExternalLink, Mail, Phone } from "lucide-react"
+import { EditVendorButton } from "@/components/admin/inventory/vendors-table"
+import { VendorLoginCard } from "@/components/admin/inventory/vendor-login-card"
+import {
+  ACCOUNT_TYPE_LABELS,
+  normalizeVendor,
+  ORDERING_METHOD_LABELS,
+  VENDOR_SELECT,
+} from "@/lib/inventory/vendors"
+import { cn } from "@/lib/utils"
 import { Badge } from "@/components/ui/badge"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
 import type { ProductStatus } from "@/lib/inventory/format"
@@ -35,22 +44,55 @@ interface HistoryRow {
 
 const dateFormat = new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric", year: "numeric" })
 const formatDate = (iso: string) => dateFormat.format(new Date(iso))
+const dateTimeFormat = new Intl.DateTimeFormat("en-US", {
+  month: "short",
+  day: "numeric",
+  year: "numeric",
+  hour: "numeric",
+  minute: "2-digit",
+  timeZone: "America/New_York",
+})
+const formatDateTime = (iso: string) => dateTimeFormat.format(new Date(iso))
+
+interface LoginEvent {
+  id: number
+  action: "set" | "reveal" | "clear"
+  actor: string | null
+  created_at: string
+}
+
+const EVENT_LABELS: Record<LoginEvent["action"], string> = {
+  set: "Saved",
+  reveal: "Revealed",
+  clear: "Removed",
+}
+
+function DetailItem({
+  label,
+  className,
+  children,
+}: {
+  label: string
+  className?: string
+  children: React.ReactNode
+}) {
+  return (
+    <div className={cn("flex flex-col gap-0.5", className)}>
+      <dt className="text-xs font-medium uppercase tracking-wide text-muted-foreground">{label}</dt>
+      <dd className="whitespace-pre-line text-sm leading-relaxed text-foreground">{children}</dd>
+    </div>
+  )
+}
 
 export default async function VendorDetailPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params
   if (!/^[0-9a-f-]{36}$/i.test(id)) notFound()
   const { email, supabase } = await requireAdmin()
 
-  const { data: vendor } = await supabase
-    .from("vendors")
-    .select(
-      "id, name, code, contact_name, email, phone, website, account_number, address, ordering_notes, notes, is_active",
-    )
-    .eq("id", id)
-    .maybeSingle()
+  const { data: vendor } = await supabase.from("vendors").select(VENDOR_SELECT).eq("id", id).maybeSingle()
   if (!vendor) notFound()
 
-  const [{ data: current }, { data: history }, { data: vendors }] = await Promise.all([
+  const [{ data: current }, { data: history }, { data: vendors }, { data: loginEvents }] = await Promise.all([
     supabase
       .from("bar_products")
       .select("id, sku, brand, name, container_size, category, status, vendor_id")
@@ -63,6 +105,12 @@ export default async function VendorDetailPage({ params }: { params: Promise<{ i
       .eq("vendor_id", id)
       .order("started_at", { ascending: false }),
     supabase.from("vendors").select("id, name"),
+    supabase
+      .from("vendor_credential_events")
+      .select("id, action, actor, created_at")
+      .eq("vendor_id", id)
+      .order("created_at", { ascending: false })
+      .limit(5),
   ])
 
   const vendorName = new Map((vendors ?? []).map((v) => [v.id as string, v.name as string]))
@@ -77,17 +125,15 @@ export default async function VendorDetailPage({ params }: { params: Promise<{ i
     past.set(h.bar_products.id, h)
   }
 
-  const v = vendor as Vendor
-  const contact = [
-    ["Contact", v.contact_name],
-    ["Email", v.email],
-    ["Phone", v.phone],
+  const v = normalizeVendor(vendor)
+  const details = [
     ["Account #", v.account_number],
-    ["Website", v.website],
     ["Address", v.address],
-    ["Ordering", v.ordering_notes],
+    ["Ordering notes", v.ordering_notes],
     ["Notes", v.notes],
   ].filter(([, value]) => value) as [string, string][]
+  const isShared = v.ordering_method === "online" && v.online_account_type === "shared"
+  const events = (loginEvents ?? []) as LoginEvent[]
 
   return (
     <AdminShell email={email}>
@@ -108,31 +154,108 @@ export default async function VendorDetailPage({ params }: { params: Promise<{ i
       <InventorySubnav />
 
       <div className="flex flex-col gap-8">
-        <section aria-labelledby="vendor-info-heading" className="rounded-lg border border-border bg-card p-4">
-          <h2 id="vendor-info-heading" className="sr-only">
-            Vendor information
-          </h2>
-          {contact.length === 0 ? (
-            <p className="text-sm text-muted-foreground">No contact details yet. Use Edit vendor to add them.</p>
-          ) : (
+        <div className="grid gap-4 lg:grid-cols-2">
+          <section aria-labelledby="contacts-heading" className="flex flex-col gap-3 rounded-lg border border-border bg-card p-4">
+            <h2 id="contacts-heading" className="text-sm font-semibold text-foreground">
+              Contacts ({v.contacts.length})
+            </h2>
+            {v.contacts.length === 0 ? (
+              <p className="text-sm text-muted-foreground">No contacts yet. Use Edit vendor to add them.</p>
+            ) : (
+              <ul className="flex flex-col divide-y divide-border">
+                {v.contacts.map((c, i) => (
+                  <li key={i} className="flex flex-col gap-1 py-2 first:pt-0 last:pb-0">
+                    <span className="text-sm font-medium text-foreground">{c.name}</span>
+                    <div className="flex flex-wrap gap-x-4 gap-y-1 text-sm text-muted-foreground">
+                      {c.phone ? (
+                        <a href={`tel:${c.phone.replace(/[^\d+]/g, "")}`} className="flex items-center gap-1.5 hover:text-foreground">
+                          <Phone className="h-3.5 w-3.5" aria-hidden="true" />
+                          {c.phone}
+                        </a>
+                      ) : null}
+                      {c.email ? (
+                        <a href={`mailto:${c.email}`} className="flex items-center gap-1.5 break-all hover:text-foreground">
+                          <Mail className="h-3.5 w-3.5" aria-hidden="true" />
+                          {c.email}
+                        </a>
+                      ) : null}
+                      {!c.phone && !c.email ? <span>No phone or email</span> : null}
+                    </div>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </section>
+
+          <section aria-labelledby="ordering-heading" className="flex flex-col gap-3 rounded-lg border border-border bg-card p-4">
+            <h2 id="ordering-heading" className="text-sm font-semibold text-foreground">
+              Ordering
+            </h2>
             <dl className="grid gap-x-6 gap-y-3 sm:grid-cols-2">
-              {contact.map(([label, value]) => (
-                <div key={label} className="flex flex-col gap-0.5">
-                  <dt className="text-xs font-medium uppercase tracking-wide text-muted-foreground">{label}</dt>
-                  <dd className="whitespace-pre-line text-sm leading-relaxed text-foreground">
-                    {label === "Email" ? (
-                      <a href={`mailto:${value}`} className="underline-offset-4 hover:underline">
-                        {value}
-                      </a>
-                    ) : (
-                      value
-                    )}
-                  </dd>
-                </div>
+              <DetailItem label="Method">
+                {v.ordering_method ? ORDERING_METHOD_LABELS[v.ordering_method] : "Not set"}
+              </DetailItem>
+              {v.online_account_type ? (
+                <DetailItem label="Site account">{ACCOUNT_TYPE_LABELS[v.online_account_type]}</DetailItem>
+              ) : null}
+              {v.ordering_url ? (
+                <DetailItem label="Ordering URL" className="sm:col-span-2">
+                  <a
+                    href={v.ordering_url}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center gap-1 break-all underline-offset-4 hover:underline"
+                  >
+                    {v.ordering_url}
+                    <ExternalLink className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                    <span className="sr-only">(opens in a new tab)</span>
+                  </a>
+                </DetailItem>
+              ) : null}
+            </dl>
+            {isShared ? (
+              v.credential ? (
+                <VendorLoginCard
+                  vendorId={v.id}
+                  updatedLabel={`Updated ${formatDateTime(v.credential.updated_at)}${
+                    v.credential.updated_by ? ` by ${v.credential.updated_by}` : ""
+                  }.`}
+                />
+              ) : (
+                <p className="rounded-md border border-dashed border-border p-3 text-sm text-muted-foreground">
+                  No shared login stored yet. Use Edit vendor to add the username and password.
+                </p>
+              )
+            ) : null}
+            {events.length > 0 ? (
+              <div className="flex flex-col gap-1">
+                <h3 className="text-xs font-medium uppercase tracking-wide text-muted-foreground">Recent login activity</h3>
+                <ul className="flex flex-col gap-0.5 text-xs leading-relaxed text-muted-foreground">
+                  {events.map((e) => (
+                    <li key={e.id}>
+                      {EVENT_LABELS[e.action]} by {e.actor ?? "unknown"} · {formatDateTime(e.created_at)}
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            ) : null}
+          </section>
+        </div>
+
+        {details.length > 0 ? (
+          <section aria-labelledby="vendor-info-heading" className="rounded-lg border border-border bg-card p-4">
+            <h2 id="vendor-info-heading" className="sr-only">
+              Vendor information
+            </h2>
+            <dl className="grid gap-x-6 gap-y-3 sm:grid-cols-2">
+              {details.map(([label, value]) => (
+                <DetailItem key={label} label={label}>
+                  {value}
+                </DetailItem>
               ))}
             </dl>
-          )}
-        </section>
+          </section>
+        ) : null}
 
         <section aria-labelledby="current-heading">
           <h2 id="current-heading" className="mb-3 text-lg font-semibold text-foreground">
