@@ -30,7 +30,9 @@ import {
 } from "@/app/admin/inventory/actions"
 import {
   allowedOrderUnits,
+  dateInputToIso,
   formatCountDate,
+  formatDate,
   formatDateTime,
   formatOrderQty,
   groupBy,
@@ -166,7 +168,7 @@ export function OrderSheet({
     const each = qty === null ? null : toUnits(qty, unit, line.units_per_case)
     const nextUnit = qty === null ? null : unit
     if (each === line.ordered_qty && nextUnit === line.ordered_unit) return
-    const at = localInputToIso(groupTimes[line.vendor] ?? "")
+    const at = dateInputToIso(groupTimes[line.vendor] ?? "")
     setSaveState((s) => ({ ...s, [line.id]: "saving" }))
     const result = await recordOrderLine({ lineId: line.id, qty, unit: nextUnit, at, notes: line.notes })
     if (!result?.ok) {
@@ -293,11 +295,11 @@ export function OrderSheet({
                 <div className="flex flex-wrap items-end gap-2">
                   <div className="flex flex-col gap-1">
                     <Label htmlFor={timeId} className="text-xs text-muted-foreground">
-                      {mode === "open" ? "Ordered at" : "Received at"} (blank = now)
+                      {mode === "open" ? "Ordered on (blank = today)" : "Received at (blank = now)"}
                     </Label>
                     <Input
                       id={timeId}
-                      type="datetime-local"
+                      type={mode === "open" ? "date" : "datetime-local"}
                       className="h-9 w-auto"
                       value={groupTimes[vendor] ?? ""}
                       onChange={(e) => setGroupTimes((g) => ({ ...g, [vendor]: e.target.value }))}
@@ -560,7 +562,7 @@ function OrderLineRow({
               {skipped ? "Skipped" : formatOrderQty(line.ordered_qty ?? 0, line.ordered_unit, line.units_per_case)}
             </span>
             {line.ordered_at ? (
-              <span className="block text-xs text-muted-foreground">{formatDateTime(line.ordered_at)}</span>
+              <span className="block text-xs text-muted-foreground">{formatDate(line.ordered_at)}</span>
             ) : null}
           </div>
         ) : null}

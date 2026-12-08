@@ -5,7 +5,7 @@ import { AdminShell } from "@/components/admin/admin-shell"
 import { InventoryHeader } from "@/components/admin/inventory/inventory-subnav"
 import { OrderStatusBadge, ProductStatusBadge } from "@/components/admin/inventory/status-badge"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
-import { formatCountDate, formatDateTime, type OrderStatus } from "@/lib/inventory/format"
+import { formatCountDate, formatDate, formatDateTime, type OrderStatus } from "@/lib/inventory/format"
 
 export const metadata = {
   title: "Product History | Admin",
@@ -213,7 +213,7 @@ export default async function ProductHistoryPage({ params }: { params: Promise<{
                       </TableCell>
                       <TableCell className="whitespace-nowrap tabular-nums">
                         {o.ordered_qty ?? "—"}
-                        <span className="block text-xs text-muted-foreground">{formatDateTime(o.ordered_at)}</span>
+                        <span className="block text-xs text-muted-foreground">{formatDate(o.ordered_at)}</span>
                       </TableCell>
                       <TableCell className="whitespace-nowrap tabular-nums">
                         {o.received_qty ?? "—"}

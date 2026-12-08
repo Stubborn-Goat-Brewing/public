@@ -117,9 +117,31 @@ export function reorderNeed(line: {
   return Math.max(line.par_level - (line.on_hand + line.on_order), 0)
 }
 
+const zonedDateFmt = new Intl.DateTimeFormat("en-US", {
+  month: "short",
+  day: "numeric",
+  year: "numeric",
+  timeZone: INVENTORY_TZ,
+})
+
+export function formatDate(iso: string | null | undefined): string {
+  if (!iso) return "—"
+  return zonedDateFmt.format(new Date(iso))
+}
+
+/**
+ * Converts a `date` input value (YYYY-MM-DD) to ISO, or null when blank.
+ * 17:00 UTC is midday Eastern in both EST and EDT, so the stored date never shifts.
+ */
+export function dateInputToIso(value: string): string | null {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return null
+  const date = new Date(`${value}T17:00:00Z`)
+  return Number.isNaN(date.getTime()) ? null : date.toISOString()
+}
+
 /** Converts a `datetime-local` value (browser local time) to ISO, or null when blank. */
 export function localInputToIso(value: string): string | null {
-  if (!value) return null
+  if (!value || !value.includes("T")) return null
   const date = new Date(value)
   return Number.isNaN(date.getTime()) ? null : date.toISOString()
 }
