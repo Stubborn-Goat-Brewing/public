@@ -79,7 +79,7 @@ function revalidate() {
   revalidatePath("/events")
   // Type color/icon/name changes affect how events render publicly, so bust the
   // cached homepage "Upcoming Events" feed too.
-  revalidateTag(EVENTS_CACHE_TAG, "max")
+  revalidateTag(EVENTS_CACHE_TAG)
 }
 
 /**
