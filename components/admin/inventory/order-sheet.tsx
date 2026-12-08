@@ -60,6 +60,15 @@ export interface OrderSheetOrder {
   closed_by_email: string | null
 }
 
+function ProductDetail({ label, value }: { label: string; value: React.ReactNode }) {
+  return (
+    <div className="flex gap-1.5">
+      <dt className="shrink-0">{label}:</dt>
+      <dd className="min-w-0 text-card-foreground">{value}</dd>
+    </div>
+  )
+}
+
 export interface OrderLine {
   id: string
   product_id: string
@@ -535,12 +544,19 @@ function OrderLineRow({
           {line.product_name}
           {line.is_added_manually ? <span className="ml-2 text-xs font-normal text-muted-foreground">Added</span> : null}
         </label>
-        <p className="text-sm text-muted-foreground">
-          {line.brand} · {line.container_size}
-          {line.units_per_case > 1 ? ` · ${line.units_per_case}/case` : null}
-          {allowed.length === 1 ? (allowed[0] === "case" ? " · case only" : " · by the each") : null} ·{" "}
-          <span className="font-mono text-xs">{line.sku}</span>
-        </p>
+        <dl className="mt-1 flex flex-col text-sm leading-relaxed text-muted-foreground">
+          <ProductDetail label="Brand" value={line.brand} />
+          <ProductDetail label="Container" value={line.container_size} />
+          <ProductDetail
+            label="Case size"
+            value={line.units_per_case > 1 ? `${line.units_per_case} per case` : "Single unit"}
+          />
+          <ProductDetail
+            label="Order by"
+            value={allowed.length === 2 ? "Case or each" : allowed[0] === "case" ? "Case only" : "Each only"}
+          />
+          <ProductDetail label="Item #" value={<span className="font-mono text-xs">{line.sku}</span>} />
+        </dl>
       </div>
 
       <dl className="grid grid-cols-4 gap-3 text-sm lg:w-80">
