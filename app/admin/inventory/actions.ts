@@ -100,11 +100,22 @@ export async function submitCount(countId: unknown): Promise<Result> {
 
 export async function recordOrderLine(input: unknown): Promise<Result> {
   const parsed = z
-    .object({ lineId: uuid, qty, unit: z.enum(["case", "each"]).nullable(), at: isoDate, notes: notes(500) })
+    .object({
+      lineId: uuid,
+      qty,
+      unit: z.enum(["case", "each"]).nullable(),
+      at: isoDate,
+      notes: notes(500),
+      notOrderedReason: z.string().trim().max(500, "Reason is too long.").nullable().optional(),
+    })
     .safeParse(input)
   if (!parsed.success) return invalid(parsed)
   if ((parsed.data.qty ?? 0) > 0 && !parsed.data.at) {
     return { ok: false, error: "Enter the date the item was ordered." }
+  }
+  const reason = parsed.data.notOrderedReason || null
+  if (parsed.data.qty === 0 && !reason) {
+    return { ok: false, error: "Enter a reason this item was not ordered." }
   }
   return callRpc("record_order_line", {
     p_line_id: parsed.data.lineId,
@@ -112,6 +123,7 @@ export async function recordOrderLine(input: unknown): Promise<Result> {
     p_unit: parsed.data.qty === null ? null : parsed.data.unit,
     p_ordered_at: parsed.data.at,
     p_notes: parsed.data.notes,
+    p_not_ordered_reason: parsed.data.qty === 0 ? reason : null,
   })
 }
 

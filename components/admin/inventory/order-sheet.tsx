@@ -89,6 +89,7 @@ export interface OrderLine {
   ordered_qty: number | null
   ordered_at: string | null
   ordered_by_email: string | null
+  not_ordered_reason: string | null
   received_qty: number | null
   received_at: string | null
   received_by_email: string | null
@@ -148,6 +149,9 @@ export function OrderSheet({
       }),
     ),
   )
+  const [reasons, setReasons] = useState<Record<string, string>>(() =>
+    Object.fromEntries(initialLines.map((l) => [l.id, l.not_ordered_reason ?? ""])),
+  )
   const [groupTimes, setGroupTimes] = useState<Record<string, string>>({})
   const [saveState, setSaveState] = useState<Record<string, SaveState>>({})
   const [notes, setNotes] = useState(order.notes ?? "")
@@ -158,6 +162,7 @@ export function OrderSheet({
   const mode = order.status
   const groups = groupBy(lines, (l) => l.vendor)
   const unrecorded = lines.filter((l) => l.ordered_qty === null).length
+  const missingReason = lines.filter((l) => l.ordered_qty === 0 && !l.not_ordered_reason).length
   const toReceive = lines.filter((l) => (l.ordered_qty ?? 0) > 0)
   const unreceived = toReceive.filter((l) => !l.received_at).length
   const anyReceived = lines.some((l) => l.received_at)
@@ -167,16 +172,30 @@ export function OrderSheet({
     setLines((ls) => ls.map((l) => (l.id === id ? { ...l, ...patch } : l)))
   }
 
-  async function commitOrdered(line: OrderLine, raw: string, unit: OrderUnit = units[line.id] ?? initialUnit(line)) {
+  async function commitOrdered(
+    line: OrderLine,
+    raw: string,
+    unit: OrderUnit = units[line.id] ?? initialUnit(line),
+    rawReason: string = reasons[line.id] ?? "",
+  ) {
     const qty = parseQty(raw)
     if (qty === "invalid") {
       setSaveState((s) => ({ ...s, [line.id]: "error" }))
       toast.error("Quantities must be whole numbers of 0 or more.")
       return
     }
+    const reason = qty === 0 ? rawReason.trim() || null : null
+    // A zero waits for its reason; the reason field appears under the quantity.
+    if (qty === 0 && !reason) {
+      setSaveState((s) => {
+        const { [line.id]: _, ...rest } = s
+        return rest
+      })
+      return
+    }
     const each = qty === null ? null : toUnits(qty, unit, line.units_per_case)
     const nextUnit = qty === null ? null : unit
-    if (each === line.ordered_qty && nextUnit === line.ordered_unit) return
+    if (each === line.ordered_qty && nextUnit === line.ordered_unit && reason === line.not_ordered_reason) return
     const at = dateInputToIso(groupTimes[line.vendor] ?? "")
     if (each && !at) {
       setSaveState((s) => ({ ...s, [line.id]: "error" }))
@@ -184,7 +203,14 @@ export function OrderSheet({
       return
     }
     setSaveState((s) => ({ ...s, [line.id]: "saving" }))
-    const result = await recordOrderLine({ lineId: line.id, qty, unit: nextUnit, at, notes: line.notes })
+    const result = await recordOrderLine({
+      lineId: line.id,
+      qty,
+      unit: nextUnit,
+      at,
+      notes: line.notes,
+      notOrderedReason: reason,
+    })
     if (!result?.ok) {
       setSaveState((s) => ({ ...s, [line.id]: "error" }))
       toast.error(result?.error ?? "Could not save.")
@@ -194,6 +220,7 @@ export function OrderSheet({
       ordered_qty: each,
       ordered_unit: nextUnit,
       ordered_at: each ? at : null,
+      not_ordered_reason: reason,
     })
     setSaveState((s) => ({ ...s, [line.id]: "saved" }))
   }
@@ -321,16 +348,7 @@ export function OrderSheet({
                       onChange={(e) => setGroupTimes((g) => ({ ...g, [vendor]: e.target.value }))}
                     />
                   </div>
-                  {mode === "open" ? (
-                    <Button
-                      size="sm"
-                      variant="ghost"
-                      disabled={anySaving}
-                      onClick={() => fillGroup(vendorLines.filter((l) => l.ordered_qty === null), () => 0)}
-                    >
-                      Skip rest
-                    </Button>
-                  ) : receivable.length > 0 ? (
+                  {mode === "ordered" && receivable.length > 0 ? (
                     <Button
                       size="sm"
                       variant="outline"
@@ -361,6 +379,9 @@ export function OrderSheet({
                   state={saveState[line.id]}
                   onChange={(v) => setInputs((i) => ({ ...i, [line.id]: v }))}
                   onCommit={(v) => (mode === "open" ? commitOrdered(line, v) : commitReceived(line, v))}
+                  reason={reasons[line.id] ?? ""}
+                  onReasonChange={(r) => setReasons((rs) => ({ ...rs, [line.id]: r }))}
+                  onReasonCommit={(r) => commitOrdered(line, inputs[line.id] ?? "", undefined, r)}
                   onRemove={
                     mode === "open" && line.is_added_manually
                       ? () => runTransition(() => removeOrderLine(line.id), "Item removed.")
@@ -434,9 +455,11 @@ export function OrderSheet({
         <div className="sticky bottom-0 -mx-4 flex flex-col gap-3 border-t border-border bg-background/95 px-4 py-3 backdrop-blur sm:mx-0 sm:flex-row sm:items-center sm:justify-between sm:rounded-lg sm:border">
           <p className="text-sm text-muted-foreground" aria-live="polite">
             {mode === "open"
-              ? unrecorded === 0
-                ? "Every item has an ordered quantity."
-                : `${unrecorded} item${unrecorded === 1 ? "" : "s"} still need an ordered quantity (enter 0 to skip).`
+              ? unrecorded > 0
+                ? `${unrecorded} item${unrecorded === 1 ? "" : "s"} still need an ordered quantity. Enter 0 with a reason for anything not ordered.`
+                : missingReason > 0
+                  ? `${missingReason} item${missingReason === 1 ? "" : "s"} entered as 0 still need a reason.`
+                  : "Every item has an ordered quantity."
               : unreceived === 0
                 ? "Everything ordered has been received."
                 : `${unreceived} of ${toReceive.length} ordered item${toReceive.length === 1 ? "" : "s"} not yet received.`}
@@ -444,7 +467,7 @@ export function OrderSheet({
           <div className="flex flex-wrap gap-2">
             {mode === "open" ? (
               <Button
-                disabled={unrecorded > 0 || anySaving || pending}
+                disabled={unrecorded > 0 || missingReason > 0 || anySaving || pending}
                 onClick={() => runTransition(() => completeOrdering(order.id), "Ordering marked complete.")}
               >
                 Mark ordering complete
@@ -507,6 +530,9 @@ function OrderLineRow({
   state,
   onChange,
   onCommit,
+  reason,
+  onReasonChange,
+  onReasonCommit,
   onRemove,
 }: {
   line: OrderLine
@@ -517,8 +543,12 @@ function OrderLineRow({
   state: SaveState | undefined
   onChange: (v: string) => void
   onCommit: (v: string) => void
+  reason: string
+  onReasonChange: (v: string) => void
+  onReasonCommit: (v: string) => void
   onRemove?: () => void
 }) {
+  const reasonId = `reason-${line.id}`
   const inputId = `line-${line.id}`
   const skipped = mode !== "open" && (line.ordered_qty ?? 0) === 0
   const variance =
@@ -567,10 +597,15 @@ function OrderLineRow({
           <div className="text-sm">
             <span className="block text-xs text-muted-foreground">Ordered</span>
             <span className="font-medium tabular-nums text-foreground">
-              {skipped ? "Skipped" : formatOrderQty(line.ordered_qty ?? 0, line.ordered_unit, line.units_per_case)}
+              {skipped ? "Not ordered" : formatOrderQty(line.ordered_qty ?? 0, line.ordered_unit, line.units_per_case)}
             </span>
             {line.ordered_at ? (
               <span className="block text-xs text-muted-foreground">{formatDate(line.ordered_at)}</span>
+            ) : null}
+            {skipped && line.not_ordered_reason ? (
+              <span className="block max-w-56 text-xs leading-relaxed text-muted-foreground">
+                {line.not_ordered_reason}
+              </span>
             ) : null}
           </div>
         ) : null}
@@ -632,7 +667,33 @@ function OrderLineRow({
                 ) : null}
               </span>
             </div>
-            {unitWord === "cases" && typeof parsed === "number" ? (
+            {mode === "open" && parsed === 0 ? (
+              <div className="flex flex-col gap-1">
+                <Label htmlFor={reasonId} className="text-xs text-muted-foreground">
+                  Reason not ordered (required)
+                </Label>
+                <Input
+                  id={reasonId}
+                  required
+                  aria-required
+                  maxLength={500}
+                  autoFocus={!reason && !line.not_ordered_reason}
+                  placeholder="e.g. Out of stock at vendor"
+                  value={reason}
+                  onChange={(e) => onReasonChange(e.target.value)}
+                  onBlur={(e) => onReasonCommit(e.currentTarget.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter" && !e.nativeEvent.isComposing && e.keyCode !== 229) {
+                      e.preventDefault()
+                      e.currentTarget.blur()
+                    }
+                  }}
+                  aria-invalid={!reason.trim() || undefined}
+                  className={cn("h-9 w-full lg:w-56", !reason.trim() && "border-destructive")}
+                />
+              </div>
+            ) : null}
+            {unitWord === "cases" && typeof parsed === "number" && parsed > 0 ? (
               <span className="text-xs text-muted-foreground">= {parsed * line.units_per_case} ea</span>
             ) : null}
             {mode === "ordered" && variance !== null && variance !== 0 ? (
