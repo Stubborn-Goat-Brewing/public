@@ -47,7 +47,7 @@ export interface ProductRow {
 
 export type VendorOption = { id: string; name: string; code: string; is_active: boolean }
 
-type Location = { id: number; name: string }
+type Location = { id: number; name: string; is_active: boolean }
 
 const SELECT_CLASS = "h-10 rounded-md border border-input bg-background px-3 text-sm text-foreground"
 
@@ -122,6 +122,7 @@ export function ProductsTable({
               {locations.map((l) => (
                 <TableHead key={l.id} className="whitespace-nowrap text-right">
                   Par · {l.name}
+                  {l.is_active ? null : <span className="block text-xs font-normal text-muted-foreground">Inactive</span>}
                 </TableHead>
               ))}
               <TableHead>Status</TableHead>
@@ -235,6 +236,7 @@ function ProductDialog({
       return {
         location_id: l.id,
         name: l.name,
+        is_active: l.is_active,
         is_stocked: pl?.is_stocked ?? true,
         par_level: String(pl?.par_level ?? 0),
       }
@@ -368,7 +370,10 @@ function ProductDialog({
             <legend className="px-1 text-sm font-medium text-foreground">Par level by location (each)</legend>
             {pars.map((p, i) => (
               <div key={p.location_id} className="flex flex-wrap items-center gap-3">
-                <span className="min-w-28 flex-1 text-sm text-foreground">{p.name}</span>
+                <span className="min-w-28 flex-1 text-sm text-foreground">
+                  {p.name}
+                  {p.is_active ? null : <span className="ml-2 text-xs text-muted-foreground">Inactive</span>}
+                </span>
                 <div className="flex items-center gap-2">
                   <Switch
                     id={`stocked-${p.location_id}`}

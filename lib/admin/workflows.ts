@@ -47,6 +47,7 @@ export const ADMIN_WORKFLOWS: AdminWorkflow[] = [
       { href: "/admin/inventory/orders", label: "Orders" },
       { href: "/admin/inventory/products", label: "Products" },
       { href: "/admin/inventory/vendors", label: "Vendors" },
+      { href: "/admin/inventory/locations", label: "Locations" },
     ],
   },
 ]

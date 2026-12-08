@@ -3,14 +3,14 @@ import { ArrowRight } from "lucide-react"
 import { requireAdmin } from "@/lib/admin/guard"
 import { AdminShell } from "@/components/admin/admin-shell"
 import { InventoryHeader } from "@/components/admin/inventory/inventory-subnav"
-import { StartCountButton } from "@/components/admin/inventory/start-count-button"
+import { StartInventoryButton } from "@/components/admin/inventory/start-count-button"
 import { OrderStatusBadge } from "@/components/admin/inventory/status-badge"
 import { Button } from "@/components/ui/button"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
 import { formatCountDate, formatDateTime, type OrderStatus } from "@/lib/inventory/format"
 
 export const metadata = {
-  title: "Bar Inventory | Admin",
+  title: "Inventory and Ordering | Admin",
   robots: { index: false, follow: false },
 }
 
@@ -74,8 +74,17 @@ export default async function InventoryOverviewPage() {
   return (
     <AdminShell email={email}>
       <InventoryHeader
-        title="Bar Inventory"
+        title="Inventory and Ordering"
         description="Weekly counts for each location. Submitting a count creates an order sheet for anything below par."
+        actions={
+          <StartInventoryButton
+            locations={locations.map((l) => ({
+              id: l.id,
+              name: l.name,
+              draftId: drafts.find((d) => d.location_id === l.id)?.id ?? null,
+            }))}
+          />
+        }
       />
 
       {loadError ? (
@@ -145,7 +154,7 @@ export default async function InventoryOverviewPage() {
                     </Button>
                   </div>
                 ) : (
-                  <StartCountButton locationId={location.id} />
+                  <p className="text-sm text-muted-foreground">No count in progress.</p>
                 )}
               </li>
             )

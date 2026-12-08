@@ -21,7 +21,7 @@ export default async function ProductsPage() {
       )
       .order("sort_order")
       .order("brand"),
-    supabase.from("locations").select("id, name").eq("is_active", true).order("sort_order"),
+    supabase.from("locations").select("id, name, is_active").order("sort_order"),
     supabase.from("vendors").select("id, name, code, is_active").order("name"),
   ])
 
@@ -38,7 +38,7 @@ export default async function ProductsPage() {
       ) : (
         <ProductsTable
           products={(products ?? []) as ProductRow[]}
-          locations={(locations ?? []) as { id: number; name: string }[]}
+          locations={(locations ?? []) as { id: number; name: string; is_active: boolean }[]}
           vendors={(vendors ?? []) as VendorOption[]}
         />
       )}
