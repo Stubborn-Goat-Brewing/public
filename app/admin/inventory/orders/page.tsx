@@ -3,9 +3,9 @@ import { requireAdmin } from "@/lib/admin/guard"
 import { AdminShell } from "@/components/admin/admin-shell"
 import { InventoryHeader } from "@/components/admin/inventory/inventory-subnav"
 import { OrderStatusBadge } from "@/components/admin/inventory/status-badge"
+import { OrdersFilters } from "@/components/admin/inventory/orders-filters"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
 import { formatCountDate, formatDateTime, type OrderStatus } from "@/lib/inventory/format"
-import { cn } from "@/lib/utils"
 
 export const metadata = {
   title: "Orders | Admin",
@@ -58,21 +58,6 @@ function formatQty(n: number) {
   return Number.isInteger(n) ? String(n) : n.toFixed(1)
 }
 
-function ordersHref(status: string, location: number | null) {
-  const params = new URLSearchParams({ status })
-  if (location != null) params.set("location", String(location))
-  return `/admin/inventory/orders?${params.toString()}`
-}
-
-function chipClass(active: boolean) {
-  return cn(
-    "rounded-full border px-3 py-1 text-sm font-medium transition-colors",
-    active
-      ? "border-primary bg-primary text-primary-foreground"
-      : "border-border bg-background text-muted-foreground hover:text-foreground",
-  )
-}
-
 export default async function OrdersPage({
   searchParams,
 }: {
@@ -109,43 +94,7 @@ export default async function OrdersPage({
         description="Each submitted count creates an order sheet. Record what was ordered, then what arrived, then close it."
       />
 
-      <div className="mb-4 flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-center sm:gap-6">
-        <div className="flex flex-wrap items-center gap-2" role="group" aria-label="Filter orders by status">
-          <span className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Status</span>
-          {FILTERS.map((f) => (
-            <Link
-              key={f.value}
-              href={ordersHref(f.value, locationFilter)}
-              aria-current={filter === f.value ? "page" : undefined}
-              className={chipClass(filter === f.value)}
-            >
-              {f.label}
-            </Link>
-          ))}
-        </div>
-        {locationList.length > 1 ? (
-          <div className="flex flex-wrap items-center gap-2" role="group" aria-label="Filter orders by location">
-            <span className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Location</span>
-            <Link
-              href={ordersHref(filter, null)}
-              aria-current={locationFilter == null ? "page" : undefined}
-              className={chipClass(locationFilter == null)}
-            >
-              All locations
-            </Link>
-            {locationList.map((l) => (
-              <Link
-                key={l.id}
-                href={ordersHref(filter, l.id)}
-                aria-current={locationFilter === l.id ? "page" : undefined}
-                className={chipClass(locationFilter === l.id)}
-              >
-                {l.name}
-              </Link>
-            ))}
-          </div>
-        ) : null}
-      </div>
+      <OrdersFilters statusOptions={FILTERS} status={filter} locations={locationList} location={locationFilter} />
 
       {error ? (
         <p role="alert" className="rounded-md border border-destructive/40 bg-destructive/10 p-4 text-sm text-destructive">
