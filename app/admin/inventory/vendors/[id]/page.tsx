@@ -1,6 +1,7 @@
 import Link from "next/link"
 import { notFound } from "next/navigation"
 import { requireAdmin } from "@/lib/admin/guard"
+import { loadStaffNames } from "@/lib/admin/staff-names"
 import { AdminShell } from "@/components/admin/admin-shell"
 import { InventoryHeader } from "@/components/admin/inventory/inventory-subnav"
 import { ProductStatusBadge } from "@/components/admin/inventory/status-badge"
@@ -134,6 +135,7 @@ export default async function VendorDetailPage({ params }: { params: Promise<{ i
   ].filter(([, value]) => value) as [string, string][]
   const isShared = v.ordering_method === "online" && v.online_account_type === "shared"
   const events = (loginEvents ?? []) as LoginEvent[]
+  const nameOf = await loadStaffNames(supabase, [v.credential?.updated_by, ...events.map((e) => e.actor)])
 
   return (
     <AdminShell email={email}>
@@ -217,7 +219,7 @@ export default async function VendorDetailPage({ params }: { params: Promise<{ i
                 <VendorLoginCard
                   vendorId={v.id}
                   updatedLabel={`Updated ${formatDateTime(v.credential.updated_at)}${
-                    v.credential.updated_by ? ` by ${v.credential.updated_by}` : ""
+                    v.credential.updated_by ? ` by ${nameOf(v.credential.updated_by)}` : ""
                   }.`}
                 />
               ) : (
@@ -232,7 +234,7 @@ export default async function VendorDetailPage({ params }: { params: Promise<{ i
                 <ul className="flex flex-col gap-0.5 text-xs leading-relaxed text-muted-foreground">
                   {events.map((e) => (
                     <li key={e.id}>
-                      {EVENT_LABELS[e.action]} by {e.actor ?? "unknown"} · {formatDateTime(e.created_at)}
+                      {EVENT_LABELS[e.action]} by {nameOf(e.actor) ?? "unknown"} · {formatDateTime(e.created_at)}
                     </li>
                   ))}
                 </ul>

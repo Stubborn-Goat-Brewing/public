@@ -1,6 +1,7 @@
 import type { Metadata } from "next"
 import Link from "next/link"
 import { requireAdmin } from "@/lib/admin/guard"
+import { loadStaffNames } from "@/lib/admin/staff-names"
 import { AdminShell } from "@/components/admin/admin-shell"
 import { formatDateTime } from "@/lib/inventory/format"
 import { cn } from "@/lib/utils"
@@ -101,6 +102,12 @@ export default async function HistoryPage({ searchParams }: { searchParams: Prom
   const rows = (data ?? []) as AuditRow[]
   const hasMore = rows.length > PAGE_SIZE
   const visible = rows.slice(0, PAGE_SIZE)
+  const nameOf = await loadStaffNames(supabase, visible.map((r) => r.actor_email))
+  const actorLabel = (row: AuditRow) => {
+    const resolved = nameOf(row.actor_email)
+    if (resolved && resolved !== row.actor_email) return resolved
+    return row.actor_name?.trim() || row.actor_email || "System"
+  }
 
   const href = (next: { area?: string | null; page?: number }) => {
     const q = new URLSearchParams()
@@ -159,7 +166,7 @@ export default async function HistoryPage({ searchParams }: { searchParams: Prom
               <li key={row.id} className="flex flex-col gap-2 p-4">
                 <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
                   <p className="text-sm text-foreground">
-                    <span className="font-semibold">{row.actor_name ?? row.actor_email ?? "System"}</span>{" "}
+                    <span className="font-semibold">{actorLabel(row)}</span>{" "}
                     <span className="text-muted-foreground">{(ACTION_LABELS[row.action] ?? row.action).toLowerCase()}</span>{" "}
                     <span className="font-medium">{TABLE_LABELS[row.table_name] ?? row.table_name}</span>
                     {name ? <span className="text-muted-foreground"> &middot; {name}</span> : null}

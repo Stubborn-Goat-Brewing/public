@@ -1,5 +1,6 @@
 import { notFound } from "next/navigation"
 import { requireAdmin } from "@/lib/admin/guard"
+import { loadStaffNames } from "@/lib/admin/staff-names"
 import { AdminShell } from "@/components/admin/admin-shell"
 import { OrderSheet, type OrderLine, type OrderSheetOrder } from "@/components/admin/inventory/order-sheet"
 
@@ -46,6 +47,11 @@ export default async function OrderDetailPage({ params }: { params: Promise<{ id
   const location = Array.isArray(order.locations) ? order.locations[0] : order.locations
   const count = Array.isArray(order.inventory_counts) ? order.inventory_counts[0] : order.inventory_counts
   const onOrder = new Set((lines ?? []).map((l) => l.product_id as string))
+  const nameOf = await loadStaffNames(supabase, [
+    order.created_by_email,
+    order.ordering_completed_by_email,
+    order.closed_by_email,
+  ])
 
   const sheetOrder: OrderSheetOrder = {
     id: order.id,
@@ -56,11 +62,11 @@ export default async function OrderDetailPage({ params }: { params: Promise<{ id
     inventory_count_id: order.inventory_count_id,
     count_date: (count as { count_date: string } | null)?.count_date ?? null,
     created_at: order.created_at,
-    created_by_email: order.created_by_email,
+    created_by_email: nameOf(order.created_by_email),
     ordering_completed_at: order.ordering_completed_at,
-    ordering_completed_by_email: order.ordering_completed_by_email,
+    ordering_completed_by_email: nameOf(order.ordering_completed_by_email),
     closed_at: order.closed_at,
-    closed_by_email: order.closed_by_email,
+    closed_by_email: nameOf(order.closed_by_email),
   }
 
   return (

@@ -1,5 +1,6 @@
 import Link from "next/link"
 import { requireAdmin } from "@/lib/admin/guard"
+import { loadStaffNames } from "@/lib/admin/staff-names"
 import { AdminShell } from "@/components/admin/admin-shell"
 import { InventoryHeader } from "@/components/admin/inventory/inventory-subnav"
 import { CountStatusBadge } from "@/components/admin/inventory/status-badge"
@@ -49,6 +50,10 @@ export default async function CountsPage({
   const { data, error } = await query
 
   const counts = (data ?? []) as CountRow[]
+  const nameOf = await loadStaffNames(
+    supabase,
+    counts.flatMap((c) => [c.created_by_email, c.submitted_by_email]),
+  )
   const locationName = new Map((locations ?? []).map((l) => [l.id as number, l.name as string]))
 
   return (
@@ -110,10 +115,10 @@ export default async function CountsPage({
                         {count.submitted_at ? (
                           <>
                             {formatDateTime(count.submitted_at)}
-                            {count.submitted_by_email ? <span className="block text-xs">{count.submitted_by_email}</span> : null}
+                            {count.submitted_by_email ? <span className="block text-xs">{nameOf(count.submitted_by_email)}</span> : null}
                           </>
                         ) : (
-                          `Started by ${count.created_by_email ?? "—"}`
+                          `Started by ${nameOf(count.created_by_email) ?? "—"}`
                         )}
                       </TableCell>
                       <TableCell>

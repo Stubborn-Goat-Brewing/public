@@ -1,5 +1,6 @@
 import { notFound } from "next/navigation"
 import { requireAdmin } from "@/lib/admin/guard"
+import { loadStaffNames } from "@/lib/admin/staff-names"
 import { AdminShell } from "@/components/admin/admin-shell"
 import { CountSheet, type CountLine, type CountSheetCount } from "@/components/admin/inventory/count-sheet"
 
@@ -57,6 +58,7 @@ export default async function CountDetailPage({ params }: { params: Promise<{ id
 
   const location = Array.isArray(count.locations) ? count.locations[0] : count.locations
   const po = Array.isArray(count.purchase_orders) ? count.purchase_orders[0] : count.purchase_orders
+  const nameOf = await loadStaffNames(supabase, [count.created_by_email, count.submitted_by_email])
 
   const sheetCount: CountSheetCount = {
     id: count.id,
@@ -65,9 +67,9 @@ export default async function CountDetailPage({ params }: { params: Promise<{ id
     notes: count.notes,
     source: count.source,
     location_name: (location as { name: string } | null)?.name ?? "—",
-    created_by_email: count.created_by_email,
+    created_by_email: nameOf(count.created_by_email),
     submitted_at: count.submitted_at,
-    submitted_by_email: count.submitted_by_email,
+    submitted_by_email: nameOf(count.submitted_by_email),
     previous_count_date: previous?.count_date ?? null,
     order: po ? { id: po.id as string, order_number: po.order_number as number } : null,
   }

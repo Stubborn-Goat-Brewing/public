@@ -1,6 +1,7 @@
 import Link from "next/link"
 import { ArrowRight } from "lucide-react"
 import { requireAdmin } from "@/lib/admin/guard"
+import { loadStaffNames } from "@/lib/admin/staff-names"
 import { AdminShell } from "@/components/admin/admin-shell"
 import { InventoryHeader } from "@/components/admin/inventory/inventory-subnav"
 import { StartInventoryButton } from "@/components/admin/inventory/start-count-button"
@@ -68,6 +69,7 @@ export default async function InventoryOverviewPage() {
   const recent = (recentRes.data ?? []) as Omit<CountSummary, "inventory_count_lines">[]
   const orders = (ordersRes.data ?? []) as OpenOrder[]
   const locationName = new Map(locations.map((l) => [l.id, l.name]))
+  const nameOf = await loadStaffNames(supabase, recent.map((c) => c.submitted_by_email))
   const loadError = locationsRes.error ?? draftsRes.error ?? recentRes.error ?? ordersRes.error
 
   return (
@@ -115,7 +117,7 @@ export default async function InventoryOverviewPage() {
                           <Link href={`/admin/inventory/counts/${last.id}`} className="font-medium text-foreground underline-offset-4 hover:underline">
                             {formatCountDate(last.count_date)}
                           </Link>
-                          {last.submitted_by_email ? ` by ${last.submitted_by_email}` : null}
+                          {last.submitted_by_email ? ` by ${nameOf(last.submitted_by_email)}` : null}
                         </>
                       ) : (
                         "No counts submitted yet"
