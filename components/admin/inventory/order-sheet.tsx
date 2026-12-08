@@ -198,12 +198,7 @@ export function OrderSheet({
     const each = qty === null ? null : toUnits(qty, unit, line.units_per_case)
     const nextUnit = qty === null ? null : unit
     if (each === line.ordered_qty && nextUnit === line.ordered_unit && reason === line.not_ordered_reason) return
-    const at = dateInputToIso(groupTimes[line.vendor] ?? "")
-    if (each && !at) {
-      setSaveState((s) => ({ ...s, [line.id]: "error" }))
-      toast.error(`Enter the date ordered for ${line.vendor} first.`)
-      return
-    }
+    const at = each ? dateInputToIso(groupTimes[line.vendor] || todayDateInput()) : null
     setSaveState((s) => ({ ...s, [line.id]: "saving" }))
     const result = await recordOrderLine({
       lineId: line.id,
@@ -335,14 +330,12 @@ export function OrderSheet({
                 <div className="flex flex-wrap items-end gap-2">
                   <div className="flex flex-col gap-1">
                     <Label htmlFor={timeId} className="text-xs text-muted-foreground">
-                      {mode === "open" ? "Date ordered (required)" : "Date received (blank = today)"}
+                      {mode === "open" ? "Date ordered (blank = today)" : "Date received (blank = today)"}
                     </Label>
                     <Input
                       id={timeId}
                       type="date"
                       className="h-9 w-auto"
-                      required={mode === "open"}
-                      aria-required={mode === "open" ? true : undefined}
                       value={groupTimes[vendor] ?? ""}
                       onChange={(e) => setGroupTimes((g) => ({ ...g, [vendor]: e.target.value }))}
                     />
