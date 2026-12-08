@@ -2,7 +2,7 @@ import Link from "next/link"
 import { ArrowRight } from "lucide-react"
 import { requireAdmin } from "@/lib/admin/guard"
 import { AdminShell } from "@/components/admin/admin-shell"
-import { InventoryHeader, InventorySubnav } from "@/components/admin/inventory/inventory-subnav"
+import { InventoryHeader } from "@/components/admin/inventory/inventory-subnav"
 import { StartCountButton } from "@/components/admin/inventory/start-count-button"
 import { OrderStatusBadge } from "@/components/admin/inventory/status-badge"
 import { Button } from "@/components/ui/button"
@@ -77,7 +77,6 @@ export default async function InventoryOverviewPage() {
         title="Bar Inventory"
         description="Weekly counts for each location. Submitting a count creates an order sheet for anything below par."
       />
-      <InventorySubnav />
 
       {loadError ? (
         <p role="alert" className="mb-6 rounded-md border border-destructive/40 bg-destructive/10 p-4 text-sm text-destructive">

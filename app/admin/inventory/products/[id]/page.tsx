@@ -2,7 +2,7 @@ import Link from "next/link"
 import { notFound } from "next/navigation"
 import { requireAdmin } from "@/lib/admin/guard"
 import { AdminShell } from "@/components/admin/admin-shell"
-import { InventoryHeader, InventorySubnav } from "@/components/admin/inventory/inventory-subnav"
+import { InventoryHeader } from "@/components/admin/inventory/inventory-subnav"
 import { OrderStatusBadge, ProductStatusBadge } from "@/components/admin/inventory/status-badge"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
 import { formatCountDate, formatDateTime, type OrderStatus } from "@/lib/inventory/format"
@@ -120,7 +120,6 @@ export default async function ProductHistoryPage({ params }: { params: Promise<{
         }
         actions={<ProductStatusBadge status={product.status} />}
       />
-      <InventorySubnav />
 
       <div className="grid gap-8 lg:grid-cols-2">
         <section aria-labelledby="counts-heading">

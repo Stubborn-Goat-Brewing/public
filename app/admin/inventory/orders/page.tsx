@@ -1,7 +1,7 @@
 import Link from "next/link"
 import { requireAdmin } from "@/lib/admin/guard"
 import { AdminShell } from "@/components/admin/admin-shell"
-import { InventoryHeader, InventorySubnav } from "@/components/admin/inventory/inventory-subnav"
+import { InventoryHeader } from "@/components/admin/inventory/inventory-subnav"
 import { OrderStatusBadge } from "@/components/admin/inventory/status-badge"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
 import { formatCountDate, formatDateTime, type OrderStatus } from "@/lib/inventory/format"
@@ -64,7 +64,6 @@ export default async function OrdersPage({ searchParams }: { searchParams: Promi
         title="Orders"
         description="Each submitted count creates an order sheet. Record what was ordered, then what arrived, then close it."
       />
-      <InventorySubnav />
 
       <div className="mb-4 flex flex-wrap gap-2" role="group" aria-label="Filter orders">
         {FILTERS.map((f) => (

@@ -71,7 +71,7 @@ export async function updateSession(request: NextRequest) {
   // Already signed in and sitting on the login page - send them inside.
   if (user && pathname === "/admin/login") {
     const redirectUrl = request.nextUrl.clone()
-    redirectUrl.pathname = "/admin/events"
+    redirectUrl.pathname = "/admin"
     redirectUrl.search = ""
     return NextResponse.redirect(redirectUrl)
   }

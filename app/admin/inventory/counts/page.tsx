@@ -1,7 +1,7 @@
 import Link from "next/link"
 import { requireAdmin } from "@/lib/admin/guard"
 import { AdminShell } from "@/components/admin/admin-shell"
-import { InventoryHeader, InventorySubnav } from "@/components/admin/inventory/inventory-subnav"
+import { InventoryHeader } from "@/components/admin/inventory/inventory-subnav"
 import { CountStatusBadge } from "@/components/admin/inventory/status-badge"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
 import { formatCountDate, formatDateTime, type CountStatus } from "@/lib/inventory/format"
@@ -54,7 +54,6 @@ export default async function CountsPage({
   return (
     <AdminShell email={email}>
       <InventoryHeader title="Inventory counts" description="Every point-in-time count, newest first." />
-      <InventorySubnav />
 
       <div className="mb-4 flex flex-wrap gap-2" role="group" aria-label="Filter by location">
         <FilterLink href="/admin/inventory/counts" active={!locationId}>

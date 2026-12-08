@@ -2,7 +2,7 @@ import Link from "next/link"
 import { notFound } from "next/navigation"
 import { requireAdmin } from "@/lib/admin/guard"
 import { AdminShell } from "@/components/admin/admin-shell"
-import { InventoryHeader, InventorySubnav } from "@/components/admin/inventory/inventory-subnav"
+import { InventoryHeader } from "@/components/admin/inventory/inventory-subnav"
 import { ProductStatusBadge } from "@/components/admin/inventory/status-badge"
 import { ExternalLink, Mail, Phone } from "lucide-react"
 import { EditVendorButton } from "@/components/admin/inventory/vendors-table"
@@ -151,7 +151,6 @@ export default async function VendorDetailPage({ params }: { params: Promise<{ i
         }
         actions={<EditVendorButton vendor={v} />}
       />
-      <InventorySubnav />
 
       <div className="flex flex-col gap-8">
         <div className="grid gap-4 lg:grid-cols-2">

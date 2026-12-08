@@ -1,6 +1,6 @@
 import { requireAdmin } from "@/lib/admin/guard"
 import { AdminShell } from "@/components/admin/admin-shell"
-import { InventoryHeader, InventorySubnav } from "@/components/admin/inventory/inventory-subnav"
+import { InventoryHeader } from "@/components/admin/inventory/inventory-subnav"
 import { ProductsTable, type ProductRow, type VendorOption } from "@/components/admin/inventory/products-table"
 
 export const metadata = {
@@ -31,7 +31,6 @@ export default async function ProductsPage() {
         title="Bar products"
         description="The master list counted each week. Par levels are set per location; Discontinue items drop off counts once they reach zero."
       />
-      <InventorySubnav />
       {error ? (
         <p role="alert" className="rounded-md border border-destructive/40 bg-destructive/10 p-4 text-sm text-destructive">
           Could not load products: {error.message}

@@ -1,7 +1,6 @@
 import { notFound } from "next/navigation"
 import { requireAdmin } from "@/lib/admin/guard"
 import { AdminShell } from "@/components/admin/admin-shell"
-import { InventorySubnav } from "@/components/admin/inventory/inventory-subnav"
 import { CountSheet, type CountLine, type CountSheetCount } from "@/components/admin/inventory/count-sheet"
 
 export const metadata = {
@@ -80,7 +79,6 @@ export default async function CountDetailPage({ params }: { params: Promise<{ id
 
   return (
     <AdminShell email={email}>
-      <InventorySubnav />
       <CountSheet key={`${count.status}-${count.updated_at}`} count={sheetCount} lines={sheetLines} />
     </AdminShell>
   )

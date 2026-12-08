@@ -1,7 +1,6 @@
 import { notFound } from "next/navigation"
 import { requireAdmin } from "@/lib/admin/guard"
 import { AdminShell } from "@/components/admin/admin-shell"
-import { InventorySubnav } from "@/components/admin/inventory/inventory-subnav"
 import { OrderSheet, type OrderLine, type OrderSheetOrder } from "@/components/admin/inventory/order-sheet"
 
 export const metadata = {
@@ -66,7 +65,6 @@ export default async function OrderDetailPage({ params }: { params: Promise<{ id
 
   return (
     <AdminShell email={email}>
-      <InventorySubnav />
       <OrderSheet
         key={`${order.status}-${order.updated_at}-${lines?.length ?? 0}`}
         order={sheetOrder}

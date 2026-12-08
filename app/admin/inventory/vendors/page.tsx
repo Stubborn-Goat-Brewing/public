@@ -1,6 +1,6 @@
 import { requireAdmin } from "@/lib/admin/guard"
 import { AdminShell } from "@/components/admin/admin-shell"
-import { InventoryHeader, InventorySubnav } from "@/components/admin/inventory/inventory-subnav"
+import { InventoryHeader } from "@/components/admin/inventory/inventory-subnav"
 import { VendorsTable } from "@/components/admin/inventory/vendors-table"
 import { normalizeVendor, VENDOR_SELECT } from "@/lib/inventory/vendors"
 
@@ -28,7 +28,6 @@ export default async function VendorsPage() {
         title="Vendors"
         description="The distributors and producers we purchase from. Each product is linked to the vendor we currently buy it from."
       />
-      <InventorySubnav />
       {error ? (
         <p role="alert" className="rounded-md border border-destructive/40 bg-destructive/10 p-4 text-sm text-destructive">
           Could not load vendors: {error.message}
