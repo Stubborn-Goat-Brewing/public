@@ -31,9 +31,31 @@ interface OrderRow {
   inventory_counts: { count_date: string } | { count_date: string }[] | null
   purchase_order_lines: {
     ordered_qty: number | null
+    ordered_unit: "case" | "each" | null
+    units_per_case: number | null
     received_qty: number | null
     received_at: string | null
   }[]
+}
+
+function unitTotals(lines: OrderRow["purchase_order_lines"]) {
+  const totals = { orderedCases: 0, receivedCases: 0, orderedEach: 0, receivedEach: 0 }
+  for (const line of lines) {
+    if (!line.ordered_qty) continue
+    if (line.ordered_unit === "case") {
+      const perCase = Math.max(line.units_per_case ?? 1, 1)
+      totals.orderedCases += line.ordered_qty / perCase
+      totals.receivedCases += (line.received_qty ?? 0) / perCase
+    } else {
+      totals.orderedEach += line.ordered_qty
+      totals.receivedEach += line.received_qty ?? 0
+    }
+  }
+  return totals
+}
+
+function formatQty(n: number) {
+  return Number.isInteger(n) ? String(n) : n.toFixed(1)
 }
 
 function ordersHref(status: string, location: number | null) {
@@ -68,7 +90,7 @@ export default async function OrdersPage({
   let query = supabase
     .from("purchase_orders")
     .select(
-      "id, order_number, status, location_id, created_at, ordering_completed_at, closed_at, inventory_counts(count_date), purchase_order_lines(ordered_qty, received_qty, received_at)",
+      "id, order_number, status, location_id, created_at, ordering_completed_at, closed_at, inventory_counts(count_date), purchase_order_lines(ordered_qty, ordered_unit, units_per_case, received_qty, received_at)",
     )
     .order("created_at", { ascending: false })
     .limit(200)
@@ -152,8 +174,7 @@ export default async function OrdersPage({
               ) : (
                 orders.map((order) => {
                   const count = Array.isArray(order.inventory_counts) ? order.inventory_counts[0] : order.inventory_counts
-                  const orderedEach = order.purchase_order_lines.reduce((s, l) => s + (l.ordered_qty ?? 0), 0)
-                  const receivedEach = order.purchase_order_lines.reduce((s, l) => s + (l.received_qty ?? 0), 0)
+                  const totals = unitTotals(order.purchase_order_lines)
                   return (
                     <TableRow key={order.id}>
                       <TableCell className="whitespace-nowrap">
@@ -165,8 +186,15 @@ export default async function OrdersPage({
                       <TableCell>{locationName.get(order.location_id) ?? "—"}</TableCell>
                       <TableCell className="whitespace-nowrap">{formatCountDate(count?.count_date)}</TableCell>
                       <TableCell className="text-right tabular-nums">{order.purchase_order_lines.length}</TableCell>
-                      <TableCell className="text-right tabular-nums">
-                        {orderedEach} / {receivedEach}
+                      <TableCell className="whitespace-nowrap text-right tabular-nums">
+                        <span className="block">
+                          {formatQty(totals.orderedCases)} / {formatQty(totals.receivedCases)}{" "}
+                          <span className="text-xs text-muted-foreground">cs</span>
+                        </span>
+                        <span className="block">
+                          {formatQty(totals.orderedEach)} / {formatQty(totals.receivedEach)}{" "}
+                          <span className="text-xs text-muted-foreground">ea</span>
+                        </span>
                       </TableCell>
                       <TableCell>
                         <OrderStatusBadge status={order.status} />
