@@ -47,17 +47,30 @@ export const ADMIN_WORKFLOWS: AdminWorkflow[] = [
       { href: "/admin/inventory/orders", label: "Orders" },
       { href: "/admin/inventory/products", label: "Products" },
       { href: "/admin/inventory/vendors", label: "Vendors" },
-      { href: "/admin/inventory/locations", label: "Locations" },
     ],
   },
 ]
 
-export const SETTINGS_NAV = { href: "/admin/settings", label: "Settings", icon: Settings }
+/** Global configuration shared by every workflow. Not shown as a landing-page card. */
+export const SETTINGS_SECTION: AdminWorkflow = {
+  id: "settings",
+  label: "Settings",
+  description: "Your account and configuration shared across the admin area.",
+  icon: Settings,
+  home: "/admin/settings",
+  pages: [
+    { href: "/admin/settings", label: "Account", exact: true },
+    { href: "/admin/settings/locations", label: "Locations" },
+  ],
+}
+
+export const SETTINGS_NAV = { href: SETTINGS_SECTION.home, label: SETTINGS_SECTION.label, icon: Settings }
 
 export function isPathActive(pathname: string, href: string, exact = false) {
   return exact ? pathname === href : pathname === href || pathname.startsWith(`${href}/`)
 }
 
+/** The workflow (or Settings) whose sub-menu applies to the current page. */
 export function workflowForPath(pathname: string): AdminWorkflow | undefined {
-  return ADMIN_WORKFLOWS.find((w) => w.pages.some((p) => isPathActive(pathname, p.href)))
+  return [...ADMIN_WORKFLOWS, SETTINGS_SECTION].find((w) => w.pages.some((p) => isPathActive(pathname, p.href)))
 }

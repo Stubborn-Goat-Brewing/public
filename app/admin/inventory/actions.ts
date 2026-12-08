@@ -439,42 +439,6 @@ export async function deleteVendor(id: unknown): Promise<Result> {
   return { ok: true }
 }
 
-// --- Locations ---------------------------------------------------------------
-
-const locationSchema = z.object({
-  id: z.number().int().positive().nullable().optional(),
-  name: z.string().trim().min(1, "Enter a location name.").max(80),
-  address: optionalText(300),
-  phone: optionalText(40),
-  is_active: z.boolean(),
-  opens_on: z
-    .string()
-    .regex(/^\d{4}-\d{2}-\d{2}$/, "Enter a valid opening date.")
-    .nullable()
-    .optional()
-    .or(z.literal("").transform(() => null))
-    .transform((v) => v ?? null),
-})
-
-export async function saveLocation(input: unknown): Promise<Result> {
-  const parsed = locationSchema.safeParse(input)
-  if (!parsed.success) return invalid(parsed)
-  const v = parsed.data
-  const session = await getAdminSession()
-  if (!session) return UNAUTHORIZED
-  const { data, error } = await session.supabase.rpc("save_location", {
-    p_id: v.id ?? null,
-    p_name: v.name,
-    p_address: v.address,
-    p_phone: v.phone,
-    p_is_active: v.is_active,
-    p_opens_on: v.opens_on,
-  })
-  if (error) return { ok: false, error: error.message }
-  revalidateInventory()
-  return { ok: true, id: data == null ? undefined : String(data) }
-}
-
 function vendorError(error: { code?: string; message: string }): string {
   if (error.code === "23505") {
     return error.message.includes("code")

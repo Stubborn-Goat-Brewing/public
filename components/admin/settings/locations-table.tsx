@@ -17,7 +17,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
-import { saveLocation } from "@/app/admin/inventory/actions"
+import { saveLocation } from "@/app/admin/settings/location-actions"
 import { formatCountDate } from "@/lib/inventory/format"
 
 export interface LocationRecord {

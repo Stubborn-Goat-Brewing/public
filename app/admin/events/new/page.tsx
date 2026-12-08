@@ -10,7 +10,7 @@ export const metadata = { title: "New event | Admin" }
 
 export default async function NewEventPage() {
   const { email, supabase } = await requireAdmin()
-  const { eventTypes, artists } = await loadFormOptions(supabase)
+  const { eventTypes, artists, locations } = await loadFormOptions(supabase)
 
   // Default to next Friday evening, the most common slot for this taproom.
   const today = new Date()
@@ -39,6 +39,7 @@ export default async function NewEventPage() {
           mode="create"
           eventTypes={eventTypes}
           artists={artists}
+          locations={locations}
           onSubmitAction={createEvent}
           initialValues={{
             title: "",

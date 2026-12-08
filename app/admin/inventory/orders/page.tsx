@@ -36,10 +36,34 @@ interface OrderRow {
   }[]
 }
 
-export default async function OrdersPage({ searchParams }: { searchParams: Promise<{ status?: string }> }) {
+function ordersHref(status: string, location: number | null) {
+  const params = new URLSearchParams({ status })
+  if (location != null) params.set("location", String(location))
+  return `/admin/inventory/orders?${params.toString()}`
+}
+
+function chipClass(active: boolean) {
+  return cn(
+    "rounded-full border px-3 py-1 text-sm font-medium transition-colors",
+    active
+      ? "border-primary bg-primary text-primary-foreground"
+      : "border-border bg-background text-muted-foreground hover:text-foreground",
+  )
+}
+
+export default async function OrdersPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ status?: string; location?: string }>
+}) {
   const { email, supabase } = await requireAdmin()
-  const { status } = await searchParams
+  const { status, location } = await searchParams
   const filter = FILTERS.find((f) => f.value === status)?.value ?? "active"
+
+  const { data: locations } = await supabase.from("locations").select("id, name").order("sort_order")
+  const locationList = (locations ?? []) as { id: number; name: string }[]
+  const requestedLocation = Number(location)
+  const locationFilter = locationList.some((l) => l.id === requestedLocation) ? requestedLocation : null
 
   let query = supabase
     .from("purchase_orders")
@@ -50,13 +74,11 @@ export default async function OrdersPage({ searchParams }: { searchParams: Promi
     .limit(200)
   if (filter === "active") query = query.neq("status", "closed")
   if (filter === "closed") query = query.eq("status", "closed")
+  if (locationFilter != null) query = query.eq("location_id", locationFilter)
 
-  const [{ data, error }, { data: locations }] = await Promise.all([
-    query,
-    supabase.from("locations").select("id, name"),
-  ])
+  const { data, error } = await query
   const orders = (data ?? []) as OrderRow[]
-  const locationName = new Map((locations ?? []).map((l) => [l.id as number, l.name as string]))
+  const locationName = new Map(locationList.map((l) => [l.id, l.name]))
 
   return (
     <AdminShell email={email}>
@@ -65,22 +87,42 @@ export default async function OrdersPage({ searchParams }: { searchParams: Promi
         description="Each submitted count creates an order sheet. Record what was ordered, then what arrived, then close it."
       />
 
-      <div className="mb-4 flex flex-wrap gap-2" role="group" aria-label="Filter orders">
-        {FILTERS.map((f) => (
-          <Link
-            key={f.value}
-            href={`/admin/inventory/orders?status=${f.value}`}
-            aria-current={filter === f.value ? "page" : undefined}
-            className={cn(
-              "rounded-full border px-3 py-1 text-sm font-medium transition-colors",
-              filter === f.value
-                ? "border-primary bg-primary text-primary-foreground"
-                : "border-border bg-background text-muted-foreground hover:text-foreground",
-            )}
-          >
-            {f.label}
-          </Link>
-        ))}
+      <div className="mb-4 flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-center sm:gap-6">
+        <div className="flex flex-wrap items-center gap-2" role="group" aria-label="Filter orders by status">
+          <span className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Status</span>
+          {FILTERS.map((f) => (
+            <Link
+              key={f.value}
+              href={ordersHref(f.value, locationFilter)}
+              aria-current={filter === f.value ? "page" : undefined}
+              className={chipClass(filter === f.value)}
+            >
+              {f.label}
+            </Link>
+          ))}
+        </div>
+        {locationList.length > 1 ? (
+          <div className="flex flex-wrap items-center gap-2" role="group" aria-label="Filter orders by location">
+            <span className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Location</span>
+            <Link
+              href={ordersHref(filter, null)}
+              aria-current={locationFilter == null ? "page" : undefined}
+              className={chipClass(locationFilter == null)}
+            >
+              All locations
+            </Link>
+            {locationList.map((l) => (
+              <Link
+                key={l.id}
+                href={ordersHref(filter, l.id)}
+                aria-current={locationFilter === l.id ? "page" : undefined}
+                className={chipClass(locationFilter === l.id)}
+              >
+                {l.name}
+              </Link>
+            ))}
+          </div>
+        ) : null}
       </div>
 
       {error ? (

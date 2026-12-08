@@ -108,6 +108,7 @@ export default async function EditEventPage({ params }: { params: Promise<{ id: 
           eventId={event.id}
           eventTypes={options.eventTypes}
           artists={options.artists}
+          locations={options.locations}
           initialValues={initialValues}
           onSubmitAction={updateEvent.bind(null, event.id)}
         />
