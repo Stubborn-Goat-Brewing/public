@@ -1,0 +1,96 @@
+export const BAR_CATEGORIES = [
+  "Beer",
+  "Wine",
+  "Liquor",
+  "RTD Cocktail",
+  "NA Beverage",
+  "Mixer",
+  "Other",
+] as const
+export type BarCategory = (typeof BAR_CATEGORIES)[number]
+
+export const PRODUCT_STATUSES = ["carry", "discontinue"] as const
+export type ProductStatus = (typeof PRODUCT_STATUSES)[number]
+
+export type CountStatus = "draft" | "submitted"
+export type OrderStatus = "open" | "ordered" | "closed"
+
+/** Both locations are in Pennsylvania; render every timestamp in Eastern time. */
+export const INVENTORY_TZ = "America/New_York"
+
+export const ORDER_STATUS_LABEL: Record<OrderStatus, string> = {
+  open: "Ordering",
+  ordered: "Awaiting receipt",
+  closed: "Closed",
+}
+
+export const COUNT_STATUS_LABEL: Record<CountStatus, string> = {
+  draft: "In progress",
+  submitted: "Submitted",
+}
+
+const dateFmt = new Intl.DateTimeFormat("en-US", {
+  weekday: "short",
+  month: "short",
+  day: "numeric",
+  year: "numeric",
+  timeZone: "UTC",
+})
+
+const dateTimeFmt = new Intl.DateTimeFormat("en-US", {
+  month: "short",
+  day: "numeric",
+  year: "numeric",
+  hour: "numeric",
+  minute: "2-digit",
+  timeZone: INVENTORY_TZ,
+})
+
+/** Formats a Postgres `date` (YYYY-MM-DD) without shifting it across time zones. */
+export function formatCountDate(date: string | null | undefined): string {
+  if (!date) return "—"
+  return dateFmt.format(new Date(`${date}T12:00:00Z`))
+}
+
+export function formatDateTime(iso: string | null | undefined): string {
+  if (!iso) return "—"
+  return dateTimeFmt.format(new Date(iso))
+}
+
+/** "2 cs + 3" style helper so counts in bottles/cans are easy to read as cases. */
+export function formatCases(each: number, unitsPerCase: number): string {
+  if (unitsPerCase <= 1) return `${each} ea`
+  const cases = Math.floor(each / unitsPerCase)
+  const rest = each % unitsPerCase
+  if (cases === 0) return `${rest} ea`
+  return rest === 0 ? `${cases} cs` : `${cases} cs + ${rest}`
+}
+
+/** Units still needed to get back to par, matching the old spreadsheet formula. */
+export function reorderNeed(line: {
+  product_status: string
+  par_level: number
+  on_hand: number | null
+  on_order: number
+}): number {
+  if (line.product_status !== "carry" || line.on_hand === null) return 0
+  return Math.max(line.par_level - (line.on_hand + line.on_order), 0)
+}
+
+/** Converts a `datetime-local` value (browser local time) to ISO, or null when blank. */
+export function localInputToIso(value: string): string | null {
+  if (!value) return null
+  const date = new Date(value)
+  return Number.isNaN(date.getTime()) ? null : date.toISOString()
+}
+
+export function groupBy<T, K extends string>(items: T[], key: (item: T) => K): [K, T[]][] {
+  const map = new Map<K, T[]>()
+  for (const item of items) {
+    const k = key(item)
+    const bucket = map.get(k)
+    if (bucket) bucket.push(item)
+    else map.set(k, [item])
+  }
+  return [...map.entries()]
+}

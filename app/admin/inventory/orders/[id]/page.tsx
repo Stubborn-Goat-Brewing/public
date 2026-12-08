@@ -1,0 +1,80 @@
+import { notFound } from "next/navigation"
+import { requireAdmin } from "@/lib/admin/guard"
+import { AdminShell } from "@/components/admin/admin-shell"
+import { InventorySubnav } from "@/components/admin/inventory/inventory-subnav"
+import { OrderSheet, type OrderLine, type OrderSheetOrder } from "@/components/admin/inventory/order-sheet"
+
+export const metadata = {
+  title: "Order | Admin",
+  robots: { index: false, follow: false },
+}
+
+export const dynamic = "force-dynamic"
+
+export default async function OrderDetailPage({ params }: { params: Promise<{ id: string }> }) {
+  const { id } = await params
+  if (!/^[0-9a-f-]{36}$/i.test(id)) notFound()
+  const { email, supabase } = await requireAdmin()
+
+  const { data: order } = await supabase
+    .from("purchase_orders")
+    .select(
+      "id, order_number, status, location_id, inventory_count_id, notes, created_at, created_by_email, ordering_completed_at, ordering_completed_by_email, closed_at, closed_by_email, updated_at, locations(name), inventory_counts(count_date)",
+    )
+    .eq("id", id)
+    .maybeSingle()
+  if (!order) notFound()
+
+  const [{ data: lines }, { data: products }] = await Promise.all([
+    supabase
+      .from("purchase_order_lines")
+      .select(
+        "id, product_id, sku, brand, product_name, container_size, units_per_case, vendor, category, par_level, on_hand, on_order, suggested_qty, suggested_cases, ordered_qty, ordered_at, ordered_by_email, received_qty, received_at, received_by_email, notes, is_added_manually",
+      )
+      .eq("purchase_order_id", id)
+      .order("vendor")
+      .order("sort_order"),
+    order.status === "open"
+      ? supabase
+          .from("bar_products")
+          .select("id, sku, brand, name, container_size, vendor")
+          .eq("status", "carry")
+          .order("vendor")
+          .order("brand")
+      : Promise.resolve({ data: [] as { id: string; sku: string; brand: string; name: string; container_size: string; vendor: string }[] }),
+  ])
+
+  const location = Array.isArray(order.locations) ? order.locations[0] : order.locations
+  const count = Array.isArray(order.inventory_counts) ? order.inventory_counts[0] : order.inventory_counts
+  const onOrder = new Set((lines ?? []).map((l) => l.product_id as string))
+
+  const sheetOrder: OrderSheetOrder = {
+    id: order.id,
+    order_number: order.order_number,
+    status: order.status,
+    notes: order.notes,
+    location_name: (location as { name: string } | null)?.name ?? "—",
+    inventory_count_id: order.inventory_count_id,
+    count_date: (count as { count_date: string } | null)?.count_date ?? null,
+    created_at: order.created_at,
+    created_by_email: order.created_by_email,
+    ordering_completed_at: order.ordering_completed_at,
+    ordering_completed_by_email: order.ordering_completed_by_email,
+    closed_at: order.closed_at,
+    closed_by_email: order.closed_by_email,
+  }
+
+  return (
+    <AdminShell email={email}>
+      <InventorySubnav />
+      <OrderSheet
+        key={`${order.status}-${order.updated_at}-${lines?.length ?? 0}`}
+        order={sheetOrder}
+        lines={(lines ?? []) as OrderLine[]}
+        addableProducts={(products ?? [])
+          .filter((p) => !onOrder.has(p.id))
+          .map((p) => ({ id: p.id, label: `${p.brand} ${p.name} (${p.container_size})`, vendor: p.vendor }))}
+      />
+    </AdminShell>
+  )
+}
