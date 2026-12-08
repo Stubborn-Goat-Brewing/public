@@ -196,9 +196,9 @@ const productSchema = z.object({
   brand: z.string().trim().min(1, "Enter a brand.").max(120),
   name: z.string().trim().min(1, "Enter a product name.").max(160),
   category: z.enum(BAR_CATEGORIES),
-  container_size: z.enum(CONTAINER_SIZES, { errorMap: () => ({ message: "Choose a container size." }) }),
+  container_size: z.enum(CONTAINER_SIZES, { error: "Choose a container size." }),
   units_per_case: z.number().int().min(1, "Units per case must be at least 1.").max(1000),
-  order_unit: z.enum(ORDER_UNIT_RULES, { errorMap: () => ({ message: "Choose how this product is ordered." }) }),
+  order_unit: z.enum(ORDER_UNIT_RULES, { error: "Choose how this product is ordered." }),
   status: z.enum(PRODUCT_STATUSES),
   notes: z
     .string()

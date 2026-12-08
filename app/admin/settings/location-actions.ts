@@ -66,7 +66,7 @@ export async function saveLocation(input: unknown): Promise<Result> {
   if (eventsRenamed) {
     revalidatePath("/events", "layout")
     revalidatePath("/")
-    revalidateTag(EVENTS_CACHE_TAG)
+    revalidateTag(EVENTS_CACHE_TAG, "max")
   }
   return { ok: true, id: data == null ? undefined : String(data) }
 }
