@@ -178,6 +178,11 @@ export function OrderSheet({
     const nextUnit = qty === null ? null : unit
     if (each === line.ordered_qty && nextUnit === line.ordered_unit) return
     const at = dateInputToIso(groupTimes[line.vendor] ?? "")
+    if (each && !at) {
+      setSaveState((s) => ({ ...s, [line.id]: "error" }))
+      toast.error(`Enter the date ordered for ${line.vendor} first.`)
+      return
+    }
     setSaveState((s) => ({ ...s, [line.id]: "saving" }))
     const result = await recordOrderLine({ lineId: line.id, qty, unit: nextUnit, at, notes: line.notes })
     if (!result?.ok) {
@@ -188,7 +193,7 @@ export function OrderSheet({
     patchLine(line.id, {
       ordered_qty: each,
       ordered_unit: nextUnit,
-      ordered_at: each ? (at ?? new Date().toISOString()) : null,
+      ordered_at: each ? at : null,
     })
     setSaveState((s) => ({ ...s, [line.id]: "saved" }))
   }
@@ -304,40 +309,27 @@ export function OrderSheet({
                 <div className="flex flex-wrap items-end gap-2">
                   <div className="flex flex-col gap-1">
                     <Label htmlFor={timeId} className="text-xs text-muted-foreground">
-                      {mode === "open" ? "Ordered on (blank = today)" : "Received at (blank = now)"}
+                      {mode === "open" ? "Date ordered (required)" : "Received at (blank = now)"}
                     </Label>
                     <Input
                       id={timeId}
                       type={mode === "open" ? "date" : "datetime-local"}
                       className="h-9 w-auto"
+                      required={mode === "open"}
+                      aria-required={mode === "open" ? true : undefined}
                       value={groupTimes[vendor] ?? ""}
                       onChange={(e) => setGroupTimes((g) => ({ ...g, [vendor]: e.target.value }))}
                     />
                   </div>
                   {mode === "open" ? (
-                    <>
-                      <Button
-                        size="sm"
-                        variant="outline"
-                        disabled={anySaving}
-                        onClick={() =>
-                          fillGroup(
-                            vendorLines.filter((l) => l.ordered_qty === null),
-                            (l) => suggestedIn(l, units[l.id] ?? initialUnit(l)),
-                          )
-                        }
-                      >
-                        Order suggested
-                      </Button>
-                      <Button
-                        size="sm"
-                        variant="ghost"
-                        disabled={anySaving}
-                        onClick={() => fillGroup(vendorLines.filter((l) => l.ordered_qty === null), () => 0)}
-                      >
-                        Skip rest
-                      </Button>
-                    </>
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      disabled={anySaving}
+                      onClick={() => fillGroup(vendorLines.filter((l) => l.ordered_qty === null), () => 0)}
+                    >
+                      Skip rest
+                    </Button>
                   ) : receivable.length > 0 ? (
                     <Button
                       size="sm"

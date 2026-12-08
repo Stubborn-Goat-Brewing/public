@@ -103,6 +103,9 @@ export async function recordOrderLine(input: unknown): Promise<Result> {
     .object({ lineId: uuid, qty, unit: z.enum(["case", "each"]).nullable(), at: isoDate, notes: notes(500) })
     .safeParse(input)
   if (!parsed.success) return invalid(parsed)
+  if ((parsed.data.qty ?? 0) > 0 && !parsed.data.at) {
+    return { ok: false, error: "Enter the date the item was ordered." }
+  }
   return callRpc("record_order_line", {
     p_line_id: parsed.data.lineId,
     p_qty: parsed.data.qty,
