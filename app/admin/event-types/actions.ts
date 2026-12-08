@@ -14,7 +14,7 @@ import { EVENTS_CACHE_TAG } from "@/lib/events/fetch"
  * would surface as an unhandled error mid-mutation instead of a message the
  * dialog can show.
  */
-const UNAUTHORIZED = "Your session expired. Sign in again." as const
+const UNAUTHORIZED = "You do not have permission to do that, or your session expired." as const
 
 /** Enum values on events.occurrence_type / event_types.default_occurrence_type. */
 const OCCURRENCE_TYPES = ["point_in_time", "all_day", "multi_day", "recurring"] as const
@@ -103,7 +103,7 @@ function uniqueViolationMessage(error: { code?: string; message?: string }): str
 }
 
 export async function createEventType(input: unknown): Promise<{ ok: boolean; error?: string }> {
-  const session = await getAdminSession()
+  const session = await getAdminSession("events.manage")
   if (!session) return { ok: false, error: UNAUTHORIZED }
   const { supabase } = session
 
@@ -123,7 +123,7 @@ export async function createEventType(input: unknown): Promise<{ ok: boolean; er
 }
 
 export async function updateEventType(input: unknown): Promise<{ ok: boolean; error?: string }> {
-  const session = await getAdminSession()
+  const session = await getAdminSession("events.manage")
   if (!session) return { ok: false, error: UNAUTHORIZED }
   const { supabase } = session
 
@@ -153,7 +153,7 @@ export async function setEventTypeActive(
   id: number,
   isActive: boolean,
 ): Promise<{ ok: boolean; error?: string }> {
-  const session = await getAdminSession()
+  const session = await getAdminSession("events.manage")
   if (!session) return { ok: false, error: UNAUTHORIZED }
 
   const { error } = await session.supabase
@@ -168,7 +168,7 @@ export async function setEventTypeActive(
 }
 
 export async function deleteEventType(id: number): Promise<{ ok: boolean; error?: string }> {
-  const session = await getAdminSession()
+  const session = await getAdminSession("events.manage")
   if (!session) return { ok: false, error: UNAUTHORIZED }
   const { supabase } = session
 

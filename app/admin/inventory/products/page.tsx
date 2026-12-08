@@ -11,7 +11,7 @@ export const metadata = {
 export const dynamic = "force-dynamic"
 
 export default async function ProductsPage() {
-  const { email, supabase } = await requireAdmin()
+  const { email, supabase } = await requireAdmin("inventory.manage")
 
   const [{ data: products, error }, { data: locations }, { data: vendors }] = await Promise.all([
     supabase

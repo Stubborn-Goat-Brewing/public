@@ -2,7 +2,7 @@ import Link from "next/link"
 import { ArrowRight } from "lucide-react"
 import { requireAdmin } from "@/lib/admin/guard"
 import { AdminShell } from "@/components/admin/admin-shell"
-import { ADMIN_WORKFLOWS } from "@/lib/admin/workflows"
+import { visibleWorkflows } from "@/lib/admin/workflows"
 
 export const metadata = {
   title: "Admin | Stubborn Goat Brewing",
@@ -13,11 +13,23 @@ export const metadata = {
  * Admin landing page. This route must exist: middleware bounces signed-out
  * visitors to `/admin/login?next=/admin`, and sign-in returns them here.
  */
-export default async function AdminHomePage() {
-  const { email } = await requireAdmin()
+export default async function AdminHomePage({ searchParams }: { searchParams: Promise<{ denied?: string }> }) {
+  const { email, permissions } = await requireAdmin()
+  const { denied } = await searchParams
+  const workflows = visibleWorkflows(permissions)
 
   return (
     <AdminShell email={email}>
+      {denied ? (
+        <p role="alert" className="mb-6 rounded-md border border-destructive/40 bg-destructive/10 p-4 text-sm text-destructive">
+          Your account doesn&apos;t have access to that page. Ask a System Administrator if you need it.
+        </p>
+      ) : null}
+      {workflows.length === 0 ? (
+        <p className="mb-6 rounded-md border border-border bg-card p-4 text-sm text-muted-foreground">
+          Your roles don&apos;t include any workflows yet. Ask a System Administrator to update your access.
+        </p>
+      ) : null}
       <div className="mb-8">
         <h1 className="text-balance text-2xl font-semibold text-foreground">What are you working on?</h1>
         <p className="mt-1 text-pretty text-sm leading-relaxed text-muted-foreground">
@@ -26,7 +38,7 @@ export default async function AdminHomePage() {
       </div>
 
       <ul className="grid gap-4 md:grid-cols-2">
-        {ADMIN_WORKFLOWS.map((workflow) => {
+        {workflows.map((workflow) => {
           const Icon = workflow.icon
           return (
             <li key={workflow.id} className="relative flex flex-col gap-5 rounded-lg border border-border bg-card p-6 text-card-foreground transition-colors focus-within:border-primary hover:border-primary">

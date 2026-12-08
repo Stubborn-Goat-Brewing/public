@@ -4,15 +4,17 @@ import Image from "next/image"
 import { ExternalLink, LogOut } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { signOut } from "@/app/admin/login/actions"
+import { currentPermissions } from "@/lib/admin/guard"
 import { AdminTopNav, WorkflowSubnav } from "./admin-nav-link"
 
-export function AdminShell({
+export async function AdminShell({
   email,
   children,
 }: {
   email: string
   children: React.ReactNode
 }) {
+  const permissions = await currentPermissions()
   return (
     <div className="min-h-screen bg-muted/40">
       <header className="border-b border-border bg-background">
@@ -28,7 +30,7 @@ export function AdminShell({
             <span className="sr-only">Admin home</span>
           </Link>
 
-          <AdminTopNav />
+          <AdminTopNav permissions={permissions} />
 
           <div className="ml-auto flex items-center gap-2">
             <Button asChild variant="ghost" size="sm" className="hidden lg:inline-flex">
@@ -48,7 +50,7 @@ export function AdminShell({
             </form>
           </div>
         </div>
-        <WorkflowSubnav />
+        <WorkflowSubnav permissions={permissions} />
       </header>
 
       <main className="mx-auto max-w-6xl px-4 py-8">{children}</main>

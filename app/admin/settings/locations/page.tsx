@@ -11,10 +11,10 @@ export const metadata = {
 export const dynamic = "force-dynamic"
 
 export default async function LocationsPage() {
-  const { email, supabase } = await requireAdmin()
+  const { email, supabase } = await requireAdmin("settings.manage")
   const { data, error } = await supabase
     .from("locations")
-    .select("id, name, address, phone, is_active, opens_on")
+    .select("id, name, address, phone, is_active")
     .order("sort_order")
 
   return (

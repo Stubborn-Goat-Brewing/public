@@ -56,7 +56,7 @@ export default async function OrdersPage({
 }: {
   searchParams: Promise<{ status?: string; location?: string }>
 }) {
-  const { email, supabase } = await requireAdmin()
+  const { email, supabase } = await requireAdmin("orders.manage")
   const { status, location } = await searchParams
   const filter = FILTERS.find((f) => f.value === status)?.value ?? "active"
 

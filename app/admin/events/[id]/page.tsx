@@ -20,7 +20,7 @@ function toTimeInput(value: string | null): string {
 
 export default async function EditEventPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params
-  const { email, supabase } = await requireAdmin()
+  const { email, supabase } = await requireAdmin("events.manage")
 
   const [{ data: event }, options] = await Promise.all([
     supabase

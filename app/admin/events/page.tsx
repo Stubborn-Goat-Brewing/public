@@ -51,7 +51,7 @@ export default async function AdminEventsPage({
 }: {
   searchParams: Promise<{ scope?: string; page?: string }>
 }) {
-  const { email, supabase } = await requireAdmin()
+  const { email, supabase } = await requireAdmin("events.manage")
   const { scope: scopeParam, page: pageParam } = await searchParams
 
   // The table holds hundreds of rows going back years. Default to what staff

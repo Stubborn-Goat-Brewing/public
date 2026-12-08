@@ -87,7 +87,7 @@ function DetailItem({
 export default async function VendorDetailPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params
   if (!/^[0-9a-f-]{36}$/i.test(id)) notFound()
-  const { email, supabase } = await requireAdmin()
+  const { email, supabase } = await requireAdmin("inventory.manage")
 
   const { data: vendor } = await supabase.from("vendors").select(VENDOR_SELECT).eq("id", id).maybeSingle()
   if (!vendor) notFound()

@@ -19,7 +19,6 @@ export const dynamic = "force-dynamic"
 interface LocationRow {
   id: number
   name: string
-  opens_on: string | null
 }
 
 interface CountSummary {
@@ -42,10 +41,10 @@ interface OpenOrder {
 }
 
 export default async function InventoryOverviewPage() {
-  const { email, supabase } = await requireAdmin()
+  const { email, supabase } = await requireAdmin(["inventory.count", "inventory.manage", "orders.manage"])
 
   const [locationsRes, draftsRes, recentRes, ordersRes] = await Promise.all([
-    supabase.from("locations").select("id, name, opens_on").eq("is_active", true).order("sort_order"),
+    supabase.from("locations").select("id, name").eq("is_active", true).order("sort_order"),
     supabase
       .from("inventory_counts")
       .select("id, location_id, count_date, status, submitted_at, submitted_by_email, inventory_count_lines(on_hand)")
@@ -103,7 +102,6 @@ export default async function InventoryOverviewPage() {
             const last = recent.find((c) => c.location_id === location.id)
             const counted = draft?.inventory_count_lines.filter((l) => l.on_hand !== null).length ?? 0
             const total = draft?.inventory_count_lines.length ?? 0
-            const notOpenYet = location.opens_on && location.opens_on > new Date().toISOString().slice(0, 10)
 
             return (
               <li key={location.id} className="flex flex-col gap-4 rounded-lg border border-border bg-card p-5">
@@ -124,11 +122,6 @@ export default async function InventoryOverviewPage() {
                       )}
                     </p>
                   </div>
-                  {notOpenYet ? (
-                    <span className="whitespace-nowrap rounded-full border border-border bg-muted px-2 py-0.5 text-xs font-medium text-muted-foreground">
-                      Opens {formatCountDate(location.opens_on)}
-                    </span>
-                  ) : null}
                 </div>
 
                 {draft ? (

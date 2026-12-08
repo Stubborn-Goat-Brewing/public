@@ -31,7 +31,7 @@ export default async function CountsPage({
 }: {
   searchParams: Promise<{ location?: string }>
 }) {
-  const { email, supabase } = await requireAdmin()
+  const { email, supabase } = await requireAdmin(["inventory.count", "inventory.manage"])
   const { location } = await searchParams
   const locationId = location ? Number(location) : null
 

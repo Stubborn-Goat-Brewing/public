@@ -14,7 +14,7 @@ import { ACCOUNT_TYPES, isHttpUrl, MAX_VENDOR_CONTACTS, ORDERING_METHODS } from 
  */
 type Result = { ok: boolean; error?: string; id?: string }
 
-const UNAUTHORIZED: Result = { ok: false, error: "Your session expired. Sign in again." }
+const UNAUTHORIZED: Result = { ok: false, error: "You do not have permission to do that, or your session expired." }
 
 const uuid = z.string().uuid()
 const qty = z.number().int().min(0).max(100000).nullable()
@@ -201,7 +201,7 @@ const productSchema = z.object({
 })
 
 export async function saveProduct(input: unknown): Promise<Result> {
-  const session = await getAdminSession()
+  const session = await getAdminSession("inventory.manage")
   if (!session) return UNAUTHORIZED
   const parsed = productSchema.safeParse(input)
   if (!parsed.success) return invalid(parsed)
@@ -280,7 +280,7 @@ export async function saveProduct(input: unknown): Promise<Result> {
 }
 
 export async function deleteProduct(id: unknown): Promise<Result> {
-  const session = await getAdminSession()
+  const session = await getAdminSession("inventory.manage")
   if (!session) return UNAUTHORIZED
   const parsed = uuid.safeParse(id)
   if (!parsed.success) return invalid(parsed)
@@ -363,7 +363,7 @@ const vendorSchema = z
   })
 
 export async function saveVendor(input: unknown): Promise<Result> {
-  const session = await getAdminSession()
+  const session = await getAdminSession("inventory.manage")
   if (!session) return UNAUTHORIZED
   const parsed = vendorSchema.safeParse(input)
   if (!parsed.success) return invalid(parsed)
@@ -400,7 +400,7 @@ export async function saveVendor(input: unknown): Promise<Result> {
 export async function revealVendorCredentials(
   vendorId: unknown,
 ): Promise<{ ok: true; username: string; password: string } | { ok: false; error: string }> {
-  const session = await getAdminSession()
+  const session = await getAdminSession(["inventory.manage", "orders.manage"])
   if (!session) return { ok: false, error: UNAUTHORIZED.error! }
   const parsed = uuid.safeParse(vendorId)
   if (!parsed.success) return { ok: false, error: "Invalid vendor." }
@@ -421,7 +421,7 @@ export async function clearVendorCredentials(vendorId: unknown): Promise<Result>
 }
 
 export async function deleteVendor(id: unknown): Promise<Result> {
-  const session = await getAdminSession()
+  const session = await getAdminSession("inventory.manage")
   if (!session) return UNAUTHORIZED
   const parsed = uuid.safeParse(id)
   if (!parsed.success) return invalid(parsed)

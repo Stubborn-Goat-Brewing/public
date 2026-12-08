@@ -18,7 +18,6 @@ import {
 } from "@/components/ui/dialog"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
 import { saveLocation } from "@/app/admin/settings/location-actions"
-import { formatCountDate } from "@/lib/inventory/format"
 
 export interface LocationRecord {
   id: number
@@ -26,7 +25,6 @@ export interface LocationRecord {
   address: string | null
   phone: string | null
   is_active: boolean
-  opens_on: string | null
 }
 
 export function LocationsTable({ locations }: { locations: LocationRecord[] }) {
@@ -86,9 +84,6 @@ export function LocationsTable({ locations }: { locations: LocationRecord[] }) {
                       >
                         {l.is_active ? "Active" : "Inactive"}
                       </span>
-                      {l.opens_on ? (
-                        <span className="text-xs text-muted-foreground">Opens {formatCountDate(l.opens_on)}</span>
-                      ) : null}
                     </div>
                   </TableCell>
                   <TableCell>
@@ -123,7 +118,6 @@ function LocationDialog({ location, onClose }: { location: LocationRecord | null
     name: location?.name ?? "",
     address: location?.address ?? "",
     phone: location?.phone ?? "",
-    opens_on: location?.opens_on ?? "",
   })
   const [isActive, setIsActive] = useState(location?.is_active ?? true)
 
@@ -172,15 +166,9 @@ function LocationDialog({ location, onClose }: { location: LocationRecord | null
               className="rounded-md border border-input bg-background px-3 py-2 text-sm leading-relaxed text-foreground"
             />
           </div>
-          <div className="grid gap-4 sm:grid-cols-2">
-            <div className="flex flex-col gap-1.5">
-              <Label htmlFor="loc-phone">Phone</Label>
-              <Input id="loc-phone" type="tel" maxLength={40} autoComplete="tel" value={form.phone} onChange={set("phone")} />
-            </div>
-            <div className="flex flex-col gap-1.5">
-              <Label htmlFor="loc-opens">Opening date</Label>
-              <Input id="loc-opens" type="date" value={form.opens_on} onChange={set("opens_on")} />
-            </div>
+          <div className="flex flex-col gap-1.5">
+            <Label htmlFor="loc-phone">Phone</Label>
+            <Input id="loc-phone" type="tel" maxLength={40} autoComplete="tel" value={form.phone} onChange={set("phone")} />
           </div>
           <div className="flex items-center justify-between gap-3 rounded-md border border-border p-3">
             <div>

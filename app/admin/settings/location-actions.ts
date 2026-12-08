@@ -22,21 +22,14 @@ const locationSchema = z.object({
   address: optionalText(300),
   phone: optionalText(40),
   is_active: z.boolean(),
-  opens_on: z
-    .string()
-    .regex(/^\d{4}-\d{2}-\d{2}$/, "Enter a valid opening date.")
-    .nullable()
-    .optional()
-    .or(z.literal("").transform(() => null))
-    .transform((v) => v ?? null),
 })
 
 export async function saveLocation(input: unknown): Promise<Result> {
   const parsed = locationSchema.safeParse(input)
   if (!parsed.success) return { ok: false, error: parsed.error.issues[0]?.message ?? "Invalid input." }
   const v = parsed.data
-  const session = await getAdminSession()
-  if (!session) return { ok: false, error: "Your session expired. Sign in again." }
+  const session = await getAdminSession("settings.manage")
+  if (!session) return { ok: false, error: "You do not have permission to do that, or your session expired." }
   const { supabase } = session
 
   let previousName: string | null = null
@@ -51,7 +44,6 @@ export async function saveLocation(input: unknown): Promise<Result> {
     p_address: v.address,
     p_phone: v.phone,
     p_is_active: v.is_active,
-    p_opens_on: v.opens_on,
   })
   if (error) return { ok: false, error: error.message }
 

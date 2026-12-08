@@ -39,7 +39,7 @@ interface OrderHistory {
 export default async function ProductHistoryPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params
   if (!/^[0-9a-f-]{36}$/i.test(id)) notFound()
-  const { email, supabase } = await requireAdmin()
+  const { email, supabase } = await requireAdmin("inventory.manage")
 
   const { data: product } = await supabase
     .from("bar_products")

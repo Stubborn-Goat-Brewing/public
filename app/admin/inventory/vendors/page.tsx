@@ -12,7 +12,7 @@ export const metadata = {
 export const dynamic = "force-dynamic"
 
 export default async function VendorsPage() {
-  const { email, supabase } = await requireAdmin()
+  const { email, supabase } = await requireAdmin("inventory.manage")
 
   const [{ data: vendors, error }, { data: products }] = await Promise.all([
     supabase.from("vendors").select(VENDOR_SELECT).order("name"),

@@ -31,7 +31,7 @@ export interface AdminArtistRow {
 }
 
 export default async function AdminArtistsPage() {
-  const { email, supabase } = await requireAdmin()
+  const { email, supabase } = await requireAdmin("events.manage")
 
   // The roster is small (dozens, not thousands), so we load it whole and
   // tally bookings in memory rather than paying for a grouped aggregate.

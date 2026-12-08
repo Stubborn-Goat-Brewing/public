@@ -3,55 +3,51 @@
 import Link from "next/link"
 import { usePathname } from "next/navigation"
 import { cn } from "@/lib/utils"
-import { ADMIN_WORKFLOWS, SETTINGS_NAV, isPathActive, workflowForPath } from "@/lib/admin/workflows"
+import type { Permission } from "@/lib/admin/permissions"
+import { SETTINGS_NAV, isPathActive, visibleSettings, visibleWorkflows, workflowForPath } from "@/lib/admin/workflows"
 
-const TOP_ITEMS = [
-  ...ADMIN_WORKFLOWS.map((w) => ({
-    href: w.home,
-    label: w.label,
-    icon: w.icon,
-    isActive: (pathname: string) => workflowForPath(pathname)?.id === w.id,
-  })),
-  {
-    ...SETTINGS_NAV,
-    isActive: (pathname: string) => isPathActive(pathname, SETTINGS_NAV.href),
-  },
-]
-
-/** Top menu: one entry per workflow, plus Settings. */
-export function AdminTopNav() {
+/** Top menu: one entry per workflow the user can access, plus Settings. */
+export function AdminTopNav({ permissions }: { permissions: Permission[] }) {
   const pathname = usePathname()
+  const workflows = visibleWorkflows(permissions)
+  const items = [
+    ...workflows.map((w) => ({
+      href: w.home,
+      label: w.label,
+      icon: w.icon,
+      active: workflowForPath(pathname, workflows)?.id === w.id,
+    })),
+    { ...SETTINGS_NAV, active: isPathActive(pathname, SETTINGS_NAV.href) },
+  ]
+
   return (
     <nav aria-label="Admin workflows" className="flex items-center gap-1">
-      {TOP_ITEMS.map(({ href, label, icon: Icon, isActive }) => {
-        const active = isActive(pathname)
-        return (
-          <Link
-            key={href}
-            href={href}
-            aria-current={active ? "true" : undefined}
-            title={label}
-            className={cn(
-              "flex items-center gap-1.5 rounded-md px-3 py-2 text-sm font-medium transition-colors",
-              active
-                ? "bg-secondary text-secondary-foreground"
-                : "text-muted-foreground hover:bg-secondary/60 hover:text-foreground",
-            )}
-          >
-            <Icon className="h-4 w-4" aria-hidden="true" />
-            <span className="sr-only md:not-sr-only">{label}</span>
-          </Link>
-        )
-      })}
+      {items.map(({ href, label, icon: Icon, active }) => (
+        <Link
+          key={href}
+          href={href}
+          aria-current={active ? "true" : undefined}
+          title={label}
+          className={cn(
+            "flex items-center gap-1.5 rounded-md px-3 py-2 text-sm font-medium transition-colors",
+            active
+              ? "bg-secondary text-secondary-foreground"
+              : "text-muted-foreground hover:bg-secondary/60 hover:text-foreground",
+          )}
+        >
+          <Icon className="h-4 w-4" aria-hidden="true" />
+          <span className="sr-only md:not-sr-only">{label}</span>
+        </Link>
+      ))}
     </nav>
   )
 }
 
 /** Sub-menu listing the pages of whichever workflow the current page belongs to. */
-export function WorkflowSubnav() {
+export function WorkflowSubnav({ permissions }: { permissions: Permission[] }) {
   const pathname = usePathname()
-  const workflow = workflowForPath(pathname)
-  if (!workflow) return null
+  const workflow = workflowForPath(pathname, [...visibleWorkflows(permissions), visibleSettings(permissions)])
+  if (!workflow || workflow.pages.length < 2) return null
 
   return (
     <nav aria-label={`${workflow.label} pages`} className="border-t border-border">

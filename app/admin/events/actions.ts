@@ -35,8 +35,8 @@ export type UploadEventImageResult = { ok: true; url: string } | { ok: false; er
  * The returned public URL is what gets saved into events.image_url.
  */
 export async function uploadEventImage(formData: FormData): Promise<UploadEventImageResult> {
-  const session = await getAdminSession()
-  if (!session) return { ok: false, error: "Your session expired. Sign in again." }
+  const session = await getAdminSession("events.manage")
+  if (!session) return { ok: false, error: "You do not have permission to do that, or your session expired." }
 
   const file = formData.get("file")
   if (!(file instanceof File) || file.size === 0) {
@@ -86,7 +86,7 @@ function revalidateEventSurfaces() {
 
 const UNAUTHORIZED: ActionResult = {
   ok: false,
-  error: "Your session expired. Sign in again.",
+  error: "You do not have permission to do that, or your session expired.",
 }
 
 /**
@@ -154,7 +154,7 @@ async function syncArtists(
 }
 
 export async function createEvent(values: EventFormValues): Promise<ActionResult> {
-  const session = await getAdminSession()
+  const session = await getAdminSession("events.manage")
   if (!session) return UNAUTHORIZED
 
   const parsed = eventFormSchema.safeParse(values)
@@ -192,7 +192,7 @@ export async function createEvent(values: EventFormValues): Promise<ActionResult
 }
 
 export async function updateEvent(eventId: string, values: EventFormValues): Promise<ActionResult> {
-  const session = await getAdminSession()
+  const session = await getAdminSession("events.manage")
   if (!session) return UNAUTHORIZED
 
   const parsed = eventFormSchema.safeParse(values)
@@ -230,7 +230,7 @@ export async function setEventPublished(
   eventId: string,
   isPublished: boolean,
 ): Promise<ActionResult> {
-  const session = await getAdminSession()
+  const session = await getAdminSession("events.manage")
   if (!session) return UNAUTHORIZED
 
   const { error } = await session.supabase
@@ -248,7 +248,7 @@ export async function setEventCancelled(
   eventId: string,
   isCancelled: boolean,
 ): Promise<ActionResult> {
-  const session = await getAdminSession()
+  const session = await getAdminSession("events.manage")
   if (!session) return UNAUTHORIZED
 
   const { error } = await session.supabase
@@ -263,7 +263,7 @@ export async function setEventCancelled(
 }
 
 export async function deleteEvent(eventId: string): Promise<ActionResult> {
-  const session = await getAdminSession()
+  const session = await getAdminSession("events.manage")
   if (!session) return UNAUTHORIZED
 
   const { error } = await session.supabase.from("events").delete().eq("id", eventId)
@@ -275,7 +275,7 @@ export async function deleteEvent(eventId: string): Promise<ActionResult> {
 
 /** Copies an event (and its lineup) as an unpublished draft. */
 export async function duplicateEvent(eventId: string): Promise<ActionResult> {
-  const session = await getAdminSession()
+  const session = await getAdminSession("events.manage")
   if (!session) return UNAUTHORIZED
 
   const { data: original, error: readError } = await session.supabase

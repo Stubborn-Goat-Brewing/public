@@ -26,7 +26,7 @@ export type UploadArtistImageResult = { ok: true; url: string } | { ok: false; e
  * The returned public URL is what gets saved into artists.image_url.
  */
 export async function uploadArtistImage(formData: FormData): Promise<UploadArtistImageResult> {
-  const session = await getAdminSession()
+  const session = await getAdminSession("events.manage")
   if (!session) return { ok: false, error: UNAUTHORIZED }
 
   const file = formData.get("file")
@@ -72,7 +72,7 @@ export async function uploadArtistImage(formData: FormData): Promise<UploadArtis
  * surfaces as an unhandled error mid-mutation instead of a message the picker
  * can show.
  */
-const UNAUTHORIZED = "Your session expired. Sign in again." as const
+const UNAUTHORIZED = "You do not have permission to do that, or your session expired." as const
 
 const createArtistSchema = z.object({
   name: z.string().trim().min(1, "Enter the artist's name.").max(200),
@@ -106,7 +106,7 @@ export async function createArtist(input: {
   hometown?: string
   website_url?: string
 }): Promise<CreateArtistResult> {
-  const session = await getAdminSession()
+  const session = await getAdminSession("events.manage")
   if (!session) return { ok: false, error: UNAUTHORIZED }
   const { supabase } = session
 
@@ -188,7 +188,7 @@ const updateArtistSchema = artistDetailSchema.extend({
  * admin filling out full details never silently edits a different artist.
  */
 export async function createArtistFull(input: unknown): Promise<{ ok: boolean; error?: string }> {
-  const session = await getAdminSession()
+  const session = await getAdminSession("events.manage")
   if (!session) return { ok: false, error: UNAUTHORIZED }
   const { supabase } = session
 
@@ -226,7 +226,7 @@ export async function createArtistFull(input: unknown): Promise<{ ok: boolean; e
 }
 
 export async function updateArtist(input: unknown): Promise<{ ok: boolean; error?: string }> {
-  const session = await getAdminSession()
+  const session = await getAdminSession("events.manage")
   if (!session) return { ok: false, error: UNAUTHORIZED }
   const { supabase } = session
 
@@ -254,7 +254,7 @@ export async function setArtistActive(
   id: string,
   isActive: boolean,
 ): Promise<{ ok: boolean; error?: string }> {
-  const session = await getAdminSession()
+  const session = await getAdminSession("events.manage")
   if (!session) return { ok: false, error: UNAUTHORIZED }
 
   const { error } = await session.supabase
@@ -270,7 +270,7 @@ export async function setArtistActive(
 }
 
 export async function deleteArtist(id: string): Promise<{ ok: boolean; error?: string }> {
-  const session = await getAdminSession()
+  const session = await getAdminSession("events.manage")
   if (!session) return { ok: false, error: UNAUTHORIZED }
   const { supabase } = session
 
