@@ -9,6 +9,19 @@ export const BAR_CATEGORIES = [
 ] as const
 export type BarCategory = (typeof BAR_CATEGORIES)[number]
 
+/** Matches the Container Size dropdown on the spreadsheet's Bar Products tab. */
+export const CONTAINER_SIZES = [
+  "12 OZ",
+  "16 OZ",
+  "750 ML",
+  "700 ML",
+  "1.75 L",
+  "1 L",
+  "2.5 Gal BiB",
+  "5 Gal BiB",
+] as const
+export type ContainerSize = (typeof CONTAINER_SIZES)[number]
+
 export const PRODUCT_STATUSES = ["carry", "discontinue"] as const
 export type ProductStatus = (typeof PRODUCT_STATUSES)[number]
 

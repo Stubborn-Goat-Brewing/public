@@ -43,7 +43,7 @@ export default async function ProductHistoryPage({ params }: { params: Promise<{
 
   const { data: product } = await supabase
     .from("bar_products")
-    .select("id, sku, brand, name, container_size, units_per_case, vendor, status")
+    .select("id, sku, brand, name, container_size, units_per_case, vendor, vendor_id, status")
     .eq("id", id)
     .maybeSingle()
   if (!product) notFound()
@@ -110,7 +110,11 @@ export default async function ProductHistoryPage({ params }: { params: Promise<{
         title={`${product.brand} ${product.name}`}
         description={
           <>
-            {product.container_size} · {product.units_per_case}/case · {product.vendor} ·{" "}
+            {product.container_size} · {product.units_per_case}/case ·{" "}
+            <Link href={`/admin/inventory/vendors/${product.vendor_id}`} className="underline-offset-4 hover:underline">
+              {product.vendor}
+            </Link>{" "}
+            ·{" "}
             <span className="font-mono">{product.sku}</span>
           </>
         }

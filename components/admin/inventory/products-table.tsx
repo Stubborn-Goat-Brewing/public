@@ -21,7 +21,13 @@ import {
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
 import { ProductStatusBadge } from "./status-badge"
 import { deleteProduct, saveProduct } from "@/app/admin/inventory/actions"
-import { BAR_CATEGORIES, type BarCategory, type ProductStatus } from "@/lib/inventory/format"
+import {
+  BAR_CATEGORIES,
+  CONTAINER_SIZES,
+  type BarCategory,
+  type ProductStatus,
+} from "@/lib/inventory/format"
+import { buildItemId } from "@/lib/inventory/sku"
 import { cn } from "@/lib/utils"
 
 export interface ProductRow {
@@ -32,23 +38,34 @@ export interface ProductRow {
   container_size: string
   units_per_case: number
   vendor: string
+  vendor_id: string
   category: BarCategory
   status: ProductStatus
   notes: string | null
   bar_product_locations: { location_id: number; is_stocked: boolean; par_level: number }[]
 }
 
+export type VendorOption = { id: string; name: string; code: string; is_active: boolean }
+
 type Location = { id: number; name: string }
 
 const SELECT_CLASS = "h-10 rounded-md border border-input bg-background px-3 text-sm text-foreground"
 
-export function ProductsTable({ products, locations }: { products: ProductRow[]; locations: Location[] }) {
+export function ProductsTable({
+  products,
+  locations,
+  vendors,
+}: {
+  products: ProductRow[]
+  locations: Location[]
+  vendors: VendorOption[]
+}) {
   const [query, setQuery] = useState("")
   const [status, setStatus] = useState<"all" | ProductStatus>("carry")
   const [category, setCategory] = useState<"all" | BarCategory>("all")
   const [editing, setEditing] = useState<ProductRow | "new" | null>(null)
 
-  const vendors = useMemo(() => [...new Set(products.map((p) => p.vendor))].sort(), [products])
+  const brands = useMemo(() => [...new Set(products.map((p) => p.brand))].sort(), [products])
 
   const filtered = products.filter((p) => {
     if (status !== "all" && p.status !== status) return false
@@ -125,12 +142,19 @@ export function ProductsTable({ products, locations }: { products: ProductRow[];
                 <TableRow key={p.id}>
                   <TableCell>
                     <span className="font-medium text-foreground">{p.name}</span>
-                    <span className="block text-xs text-muted-foreground">
-                      {p.brand} · {p.container_size} · <span className="font-mono">{p.sku}</span>
-                    </span>
+                    <span className="block text-xs leading-relaxed text-muted-foreground">{p.brand}</span>
+                    <span className="block text-xs leading-relaxed text-muted-foreground">{p.container_size}</span>
+                    <span className="block font-mono text-xs leading-relaxed text-muted-foreground">{p.sku}</span>
                   </TableCell>
                   <TableCell className="whitespace-nowrap">{p.category}</TableCell>
-                  <TableCell>{p.vendor}</TableCell>
+                  <TableCell>
+                    <Link
+                      href={`/admin/inventory/vendors/${p.vendor_id}`}
+                      className="text-foreground underline-offset-4 hover:underline"
+                    >
+                      {p.vendor}
+                    </Link>
+                  </TableCell>
                   <TableCell className="text-right tabular-nums">{p.units_per_case}</TableCell>
                   {locations.map((l) => {
                     const pl = p.bar_product_locations.find((x) => x.location_id === l.id)
@@ -172,6 +196,7 @@ export function ProductsTable({ products, locations }: { products: ProductRow[];
           product={editing === "new" ? null : editing}
           locations={locations}
           vendors={vendors}
+          brands={brands}
           onClose={() => setEditing(null)}
         />
       ) : null}
@@ -183,23 +208,24 @@ function ProductDialog({
   product,
   locations,
   vendors,
+  brands,
   onClose,
 }: {
   product: ProductRow | null
   locations: Location[]
-  vendors: string[]
+  vendors: VendorOption[]
+  brands: string[]
   onClose: () => void
 }) {
   const router = useRouter()
   const [pending, startTransition] = useTransition()
   const [form, setForm] = useState({
-    sku: product?.sku ?? "",
+    vendor_id: product?.vendor_id ?? "",
     brand: product?.brand ?? "",
     name: product?.name ?? "",
+    category: product?.category ?? ("Liquor" as BarCategory),
     container_size: product?.container_size ?? "",
     units_per_case: String(product?.units_per_case ?? 1),
-    vendor: product?.vendor ?? "",
-    category: product?.category ?? ("Liquor" as BarCategory),
     status: product?.status ?? ("carry" as ProductStatus),
     notes: product?.notes ?? "",
   })
@@ -214,6 +240,22 @@ function ProductDialog({
       }
     }),
   )
+
+  const vendorOptions = vendors.filter((v) => v.is_active || v.id === product?.vendor_id)
+  const vendorCode = vendors.find((v) => v.id === form.vendor_id)?.code
+  const sizeOptions =
+    product && !(CONTAINER_SIZES as readonly string[]).includes(product.container_size)
+      ? [product.container_size, ...CONTAINER_SIZES]
+      : [...CONTAINER_SIZES]
+
+  // Show the saved Item ID until a field it is built from changes. The server
+  // generates the final value and adds a number if another product has it.
+  const idInputsUnchanged =
+    product &&
+    product.vendor_id === form.vendor_id &&
+    product.category === form.category &&
+    product.name.trim().toLowerCase() === form.name.trim().toLowerCase()
+  const itemId = idInputsUnchanged ? product.sku : buildItemId(vendorCode, form.category, form.name)
 
   const set = (key: keyof typeof form) => (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>) =>
     setForm((f) => ({ ...f, [key]: e.target.value }))
@@ -267,36 +309,28 @@ function ProductDialog({
           </DialogHeader>
 
           <div className="grid gap-4 sm:grid-cols-2">
-            <Field id="p-brand" label="Brand">
-              <Input id="p-brand" required maxLength={120} value={form.brand} onChange={set("brand")} />
+            <Field id="p-vendor" label="Vendor" hint="Who we currently buy this from.">
+              <select id="p-vendor" required className={SELECT_CLASS} value={form.vendor_id} onChange={set("vendor_id")}>
+                <option value="" disabled>
+                  Choose a vendor
+                </option>
+                {vendorOptions.map((v) => (
+                  <option key={v.id} value={v.id}>
+                    {v.name} ({v.code})
+                  </option>
+                ))}
+              </select>
             </Field>
-            <Field id="p-name" label="Product name">
-              <Input id="p-name" required maxLength={160} value={form.name} onChange={set("name")} />
-            </Field>
-            <Field id="p-sku" label="Item ID">
-              <Input
-                id="p-sku"
-                required
-                maxLength={40}
-                className="font-mono uppercase"
-                placeholder="HS-LQ-BRBN"
-                value={form.sku}
-                onChange={set("sku")}
-              />
-            </Field>
-            <Field id="p-vendor" label="Vendor">
-              <Input id="p-vendor" required maxLength={120} list="vendor-options" value={form.vendor} onChange={set("vendor")} />
-              <datalist id="vendor-options">
-                {vendors.map((v) => (
-                  <option key={v} value={v} />
+            <Field id="p-brand" label="Brand" hint="The brand on the label.">
+              <Input id="p-brand" required maxLength={120} list="brand-options" value={form.brand} onChange={set("brand")} />
+              <datalist id="brand-options">
+                {brands.map((b) => (
+                  <option key={b} value={b} />
                 ))}
               </datalist>
             </Field>
-            <Field id="p-size" label="Container size">
-              <Input id="p-size" required maxLength={40} placeholder="750 ML" value={form.container_size} onChange={set("container_size")} />
-            </Field>
-            <Field id="p-upc" label="Units per case">
-              <Input id="p-upc" type="number" inputMode="numeric" required min={1} max={1000} value={form.units_per_case} onChange={set("units_per_case")} />
+            <Field id="p-name" label="Product name" className="sm:col-span-2">
+              <Input id="p-name" required maxLength={160} value={form.name} onChange={set("name")} />
             </Field>
             <Field id="p-category" label="Category">
               <select id="p-category" className={SELECT_CLASS} value={form.category} onChange={set("category")}>
@@ -306,6 +340,21 @@ function ProductDialog({
                   </option>
                 ))}
               </select>
+            </Field>
+            <Field id="p-size" label="Container size">
+              <select id="p-size" required className={SELECT_CLASS} value={form.container_size} onChange={set("container_size")}>
+                <option value="" disabled>
+                  Choose a size
+                </option>
+                {sizeOptions.map((s) => (
+                  <option key={s} value={s}>
+                    {s}
+                  </option>
+                ))}
+              </select>
+            </Field>
+            <Field id="p-upc" label="Units per case">
+              <Input id="p-upc" type="number" inputMode="numeric" required min={1} max={1000} value={form.units_per_case} onChange={set("units_per_case")} />
             </Field>
             <Field id="p-status" label="Status">
               <select id="p-status" className={SELECT_CLASS} value={form.status} onChange={set("status")}>
@@ -358,6 +407,22 @@ function ProductDialog({
             <Textarea id="p-notes" rows={2} maxLength={1000} value={form.notes} onChange={set("notes")} />
           </Field>
 
+          <Field
+            id="p-sku"
+            label="Item ID"
+            hint="Generated from vendor, category, and product name. A number is added if another product already has it."
+          >
+            <Input
+              id="p-sku"
+              readOnly
+              tabIndex={-1}
+              aria-live="polite"
+              className="bg-muted font-mono text-muted-foreground"
+              value={itemId}
+              placeholder="Fills in as you enter vendor, category, and name"
+            />
+          </Field>
+
           <DialogFooter className="gap-2 sm:justify-between">
             {product ? (
               <Button type="button" variant="ghost" className="text-destructive" onClick={remove} disabled={pending}>
@@ -382,11 +447,24 @@ function ProductDialog({
   )
 }
 
-function Field({ id, label, children }: { id: string; label: string; children: React.ReactNode }) {
+function Field({
+  id,
+  label,
+  hint,
+  className,
+  children,
+}: {
+  id: string
+  label: string
+  hint?: string
+  className?: string
+  children: React.ReactNode
+}) {
   return (
-    <div className="flex flex-col gap-1.5">
+    <div className={cn("flex flex-col gap-1.5", className)}>
       <Label htmlFor={id}>{label}</Label>
       {children}
+      {hint ? <p className="text-xs leading-relaxed text-muted-foreground">{hint}</p> : null}
     </div>
   )
 }

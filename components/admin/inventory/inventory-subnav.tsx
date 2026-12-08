@@ -9,6 +9,7 @@ const TABS = [
   { href: "/admin/inventory/counts", label: "Counts" },
   { href: "/admin/inventory/orders", label: "Orders" },
   { href: "/admin/inventory/products", label: "Products" },
+  { href: "/admin/inventory/vendors", label: "Vendors" },
 ]
 
 export function InventorySubnav() {

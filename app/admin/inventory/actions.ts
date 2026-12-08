@@ -3,7 +3,8 @@
 import { revalidatePath } from "next/cache"
 import { z } from "zod"
 import { getAdminSession } from "@/lib/admin/guard"
-import { BAR_CATEGORIES, PRODUCT_STATUSES } from "@/lib/inventory/format"
+import { BAR_CATEGORIES, CONTAINER_SIZES, PRODUCT_STATUSES } from "@/lib/inventory/format"
+import { buildItemId, uniqueItemId } from "@/lib/inventory/sku"
 
 /**
  * Count and order mutations go through security-definer RPCs that enforce the
@@ -173,17 +174,12 @@ export async function updateOrderNotes(poId: unknown, value: unknown): Promise<R
 
 const productSchema = z.object({
   id: uuid.optional(),
-  sku: z
-    .string()
-    .trim()
-    .toUpperCase()
-    .regex(/^[A-Z0-9][A-Z0-9-]{1,39}$/, "Item ID may only use letters, numbers, and dashes."),
+  vendor_id: uuid,
   brand: z.string().trim().min(1, "Enter a brand.").max(120),
   name: z.string().trim().min(1, "Enter a product name.").max(160),
-  container_size: z.string().trim().toUpperCase().min(1, "Enter a container size.").max(40),
-  units_per_case: z.number().int().min(1, "Units per case must be at least 1.").max(1000),
-  vendor: z.string().trim().min(1, "Enter a vendor.").max(120),
   category: z.enum(BAR_CATEGORIES),
+  container_size: z.enum(CONTAINER_SIZES, { errorMap: () => ({ message: "Choose a container size." }) }),
+  units_per_case: z.number().int().min(1, "Units per case must be at least 1.").max(1000),
   status: z.enum(PRODUCT_STATUSES),
   notes: z
     .string()
@@ -208,8 +204,45 @@ export async function saveProduct(input: unknown): Promise<Result> {
   if (!session) return UNAUTHORIZED
   const parsed = productSchema.safeParse(input)
   if (!parsed.success) return invalid(parsed)
-  const { id, locations, ...fields } = parsed.data
+  const { id, locations, ...rest } = parsed.data
   const { supabase } = session
+
+  const { data: vendor } = await supabase
+    .from("vendors")
+    .select("code")
+    .eq("id", rest.vendor_id)
+    .maybeSingle()
+  if (!vendor) return { ok: false, error: "Choose a vendor." }
+
+  let current: { sku: string; vendor_id: string; category: string; name: string } | null = null
+  if (id) {
+    const { data } = await supabase
+      .from("bar_products")
+      .select("sku, vendor_id, category, name")
+      .eq("id", id)
+      .maybeSingle()
+    if (!data) return { ok: false, error: "Product not found." }
+    current = data
+  }
+
+  // Keep an existing Item ID unless one of the parts it is built from changed.
+  let sku = current?.sku
+  const idInputsChanged =
+    !current ||
+    current.vendor_id !== rest.vendor_id ||
+    current.category !== rest.category ||
+    current.name.trim().toLowerCase() !== rest.name.toLowerCase()
+  if (idInputsChanged) {
+    const base = buildItemId(vendor.code as string, rest.category, rest.name)
+    if (!base) return { ok: false, error: "Enter a product name with letters or numbers." }
+    let query = supabase.from("bar_products").select("sku").like("sku", `${base.slice(0, -1)}%`)
+    if (id) query = query.neq("id", id)
+    const { data: existing } = await query
+    const next = uniqueItemId(base, new Set((existing ?? []).map((r) => r.sku as string)))
+    if (!next) return { ok: false, error: "Too many products share that Item ID. Adjust the product name." }
+    sku = next
+  }
+  const fields = { ...rest, sku }
 
   let productId = id
   if (productId) {
@@ -266,5 +299,90 @@ export async function deleteProduct(id: unknown): Promise<Result> {
 
 function productError(error: { code?: string; message: string }): string {
   if (error.code === "23505") return "Another product already uses that Item ID."
+  return error.message
+}
+
+// --- Vendors -----------------------------------------------------------------
+
+const optionalText = (max: number) =>
+  z
+    .string()
+    .trim()
+    .max(max)
+    .nullable()
+    .optional()
+    .transform((v) => (v ? v : null))
+
+const vendorSchema = z.object({
+  id: uuid.optional(),
+  name: z.string().trim().min(1, "Enter a vendor name.").max(120),
+  code: z
+    .string()
+    .trim()
+    .toUpperCase()
+    .regex(/^[A-Z0-9]{2}$/, "Vendor code must be exactly two letters or numbers."),
+  contact_name: optionalText(120),
+  email: z
+    .string()
+    .trim()
+    .max(254)
+    .nullable()
+    .optional()
+    .transform((v) => (v ? v : null))
+    .refine((v) => v === null || z.string().email().safeParse(v).success, "Enter a valid email."),
+  phone: optionalText(40),
+  website: optionalText(300),
+  account_number: optionalText(80),
+  address: optionalText(500),
+  ordering_notes: optionalText(1000),
+  notes: optionalText(2000),
+  is_active: z.boolean(),
+})
+
+export async function saveVendor(input: unknown): Promise<Result> {
+  const session = await getAdminSession()
+  if (!session) return UNAUTHORIZED
+  const parsed = vendorSchema.safeParse(input)
+  if (!parsed.success) return invalid(parsed)
+  const { id, ...fields } = parsed.data
+  const { supabase } = session
+
+  if (id) {
+    const { error } = await supabase.from("vendors").update(fields).eq("id", id)
+    if (error) return { ok: false, error: vendorError(error) }
+    revalidateInventory()
+    return { ok: true, id }
+  }
+  const { data, error } = await supabase.from("vendors").insert(fields).select("id").single()
+  if (error) return { ok: false, error: vendorError(error) }
+  revalidateInventory()
+  return { ok: true, id: data.id as string }
+}
+
+export async function deleteVendor(id: unknown): Promise<Result> {
+  const session = await getAdminSession()
+  if (!session) return UNAUTHORIZED
+  const parsed = uuid.safeParse(id)
+  if (!parsed.success) return invalid(parsed)
+  const { error } = await session.supabase.from("vendors").delete().eq("id", parsed.data)
+  if (error) {
+    if (error.code === "23503") {
+      return {
+        ok: false,
+        error: "This vendor has products or order history. Mark it inactive instead.",
+      }
+    }
+    return { ok: false, error: error.message }
+  }
+  revalidateInventory()
+  return { ok: true }
+}
+
+function vendorError(error: { code?: string; message: string }): string {
+  if (error.code === "23505") {
+    return error.message.includes("code")
+      ? "Another vendor already uses that code."
+      : "A vendor with that name already exists."
+  }
   return error.message
 }
