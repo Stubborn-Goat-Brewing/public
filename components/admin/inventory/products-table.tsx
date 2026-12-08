@@ -24,7 +24,10 @@ import { deleteProduct, saveProduct } from "@/app/admin/inventory/actions"
 import {
   BAR_CATEGORIES,
   CONTAINER_SIZES,
+  ORDER_UNIT_RULES,
+  ORDER_UNIT_RULE_LABEL,
   type BarCategory,
+  type OrderUnitRule,
   type ProductStatus,
 } from "@/lib/inventory/format"
 import { buildItemId } from "@/lib/inventory/sku"
@@ -37,6 +40,7 @@ export interface ProductRow {
   name: string
   container_size: string
   units_per_case: number
+  order_unit: OrderUnitRule
   vendor: string
   vendor_id: string
   category: BarCategory
@@ -119,6 +123,7 @@ export function ProductsTable({
               <TableHead>Category</TableHead>
               <TableHead>Vendor</TableHead>
               <TableHead className="text-right">Units/case</TableHead>
+              <TableHead className="whitespace-nowrap">Order by</TableHead>
               {locations.map((l) => (
                 <TableHead key={l.id} className="whitespace-nowrap text-right">
                   Par · {l.name}
@@ -134,7 +139,7 @@ export function ProductsTable({
           <TableBody>
             {filtered.length === 0 ? (
               <TableRow>
-                <TableCell colSpan={6 + locations.length} className="py-8 text-center text-muted-foreground">
+                <TableCell colSpan={7 + locations.length} className="py-8 text-center text-muted-foreground">
                   No products match.
                 </TableCell>
               </TableRow>
@@ -157,6 +162,9 @@ export function ProductsTable({
                     </Link>
                   </TableCell>
                   <TableCell className="text-right tabular-nums">{p.units_per_case}</TableCell>
+                  <TableCell className="whitespace-nowrap text-sm">
+                    {p.units_per_case <= 1 ? ORDER_UNIT_RULE_LABEL.each : ORDER_UNIT_RULE_LABEL[p.order_unit]}
+                  </TableCell>
                   {locations.map((l) => {
                     const pl = p.bar_product_locations.find((x) => x.location_id === l.id)
                     return (
@@ -227,6 +235,7 @@ function ProductDialog({
     category: product?.category ?? ("Liquor" as BarCategory),
     container_size: product?.container_size ?? "",
     units_per_case: String(product?.units_per_case ?? 1),
+    order_unit: product?.order_unit ?? ("case" as OrderUnitRule),
     status: product?.status ?? ("carry" as ProductStatus),
     notes: product?.notes ?? "",
   })
@@ -357,6 +366,29 @@ function ProductDialog({
             </Field>
             <Field id="p-upc" label="Units per case">
               <Input id="p-upc" type="number" inputMode="numeric" required min={1} max={1000} value={form.units_per_case} onChange={set("units_per_case")} />
+            </Field>
+            <Field
+              id="p-order-unit"
+              label="Order by"
+              hint={
+                Number(form.units_per_case) <= 1
+                  ? "With 1 unit per case, this is always ordered by the each."
+                  : "Whether the vendor sells this by the case, by the each, or both."
+              }
+            >
+              <select
+                id="p-order-unit"
+                className={SELECT_CLASS}
+                value={form.order_unit}
+                onChange={set("order_unit")}
+                disabled={Number(form.units_per_case) <= 1}
+              >
+                {ORDER_UNIT_RULES.map((r) => (
+                  <option key={r} value={r}>
+                    {ORDER_UNIT_RULE_LABEL[r]}
+                  </option>
+                ))}
+              </select>
             </Field>
             <Field id="p-status" label="Status">
               <select id="p-status" className={SELECT_CLASS} value={form.status} onChange={set("status")}>

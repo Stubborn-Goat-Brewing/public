@@ -29,12 +29,16 @@ import {
   updateOrderNotes,
 } from "@/app/admin/inventory/actions"
 import {
-  formatCases,
+  allowedOrderUnits,
   formatCountDate,
   formatDateTime,
+  formatOrderQty,
   groupBy,
   localInputToIso,
+  toOrderUnit,
   type OrderStatus,
+  type OrderUnit,
+  type OrderUnitRule,
 } from "@/lib/inventory/format"
 import { cn } from "@/lib/utils"
 
@@ -62,6 +66,7 @@ export interface OrderLine {
   product_name: string
   container_size: string
   units_per_case: number
+  order_unit: OrderUnitRule
   vendor: string
   category: string
   par_level: number
@@ -69,6 +74,7 @@ export interface OrderLine {
   on_order: number
   suggested_qty: number
   suggested_cases: number
+  ordered_unit: OrderUnit | null
   ordered_qty: number | null
   ordered_at: string | null
   ordered_by_email: string | null
@@ -88,6 +94,27 @@ function parseQty(raw: string): number | null | "invalid" {
   return Number.isInteger(n) && n >= 0 && n <= 100000 ? n : "invalid"
 }
 
+/** The unit a line is currently entered in: what it was ordered in, else the product's first allowed unit. */
+function initialUnit(line: OrderLine): OrderUnit {
+  const allowed = allowedOrderUnits(line.order_unit, line.units_per_case)
+  return line.ordered_unit && allowed.includes(line.ordered_unit) ? line.ordered_unit : allowed[0]
+}
+
+function toUnits(qty: number, unit: OrderUnit, unitsPerCase: number): number {
+  return unit === "case" ? qty * Math.max(unitsPerCase, 1) : qty
+}
+
+/** Pre-fills an input in the entry unit; falls back to each when a stored amount isn't whole cases. */
+function displayValue(each: number | null, unit: OrderUnit, unitsPerCase: number): string {
+  if (each === null) return ""
+  const v = toOrderUnit(each, unit, unitsPerCase)
+  return Number.isInteger(v) ? String(v) : String(each)
+}
+
+function suggestedIn(line: OrderLine, unit: OrderUnit): number {
+  return unit === "case" ? line.suggested_cases : line.suggested_qty
+}
+
 export function OrderSheet({
   order,
   lines: initialLines,
@@ -99,18 +126,15 @@ export function OrderSheet({
 }) {
   const router = useRouter()
   const [lines, setLines] = useState(initialLines)
+  const [units, setUnits] = useState<Record<string, OrderUnit>>(() =>
+    Object.fromEntries(initialLines.map((l) => [l.id, initialUnit(l)])),
+  )
   const [inputs, setInputs] = useState<Record<string, string>>(() =>
     Object.fromEntries(
-      initialLines.map((l) => [
-        l.id,
-        order.status === "open"
-          ? l.ordered_qty === null
-            ? ""
-            : String(l.ordered_qty)
-          : l.received_qty === null
-            ? ""
-            : String(l.received_qty),
-      ]),
+      initialLines.map((l) => {
+        if (order.status === "open") return [l.id, displayValue(l.ordered_qty, initialUnit(l), l.units_per_case)]
+        return [l.id, displayValue(l.received_qty, l.ordered_unit ?? "each", l.units_per_case)]
+      }),
     ),
   )
   const [groupTimes, setGroupTimes] = useState<Record<string, string>>({})
@@ -132,27 +156,36 @@ export function OrderSheet({
     setLines((ls) => ls.map((l) => (l.id === id ? { ...l, ...patch } : l)))
   }
 
-  async function commitOrdered(line: OrderLine, raw: string) {
+  async function commitOrdered(line: OrderLine, raw: string, unit: OrderUnit = units[line.id] ?? initialUnit(line)) {
     const qty = parseQty(raw)
     if (qty === "invalid") {
       setSaveState((s) => ({ ...s, [line.id]: "error" }))
       toast.error("Quantities must be whole numbers of 0 or more.")
       return
     }
-    if (qty === line.ordered_qty) return
+    const each = qty === null ? null : toUnits(qty, unit, line.units_per_case)
+    const nextUnit = qty === null ? null : unit
+    if (each === line.ordered_qty && nextUnit === line.ordered_unit) return
     const at = localInputToIso(groupTimes[line.vendor] ?? "")
     setSaveState((s) => ({ ...s, [line.id]: "saving" }))
-    const result = await recordOrderLine({ lineId: line.id, qty, at, notes: line.notes })
+    const result = await recordOrderLine({ lineId: line.id, qty, unit: nextUnit, at, notes: line.notes })
     if (!result?.ok) {
       setSaveState((s) => ({ ...s, [line.id]: "error" }))
       toast.error(result?.error ?? "Could not save.")
       return
     }
     patchLine(line.id, {
-      ordered_qty: qty,
-      ordered_at: qty ? (at ?? new Date().toISOString()) : null,
+      ordered_qty: each,
+      ordered_unit: nextUnit,
+      ordered_at: each ? (at ?? new Date().toISOString()) : null,
     })
     setSaveState((s) => ({ ...s, [line.id]: "saved" }))
+  }
+
+  function changeUnit(line: OrderLine, unit: OrderUnit) {
+    setUnits((u) => ({ ...u, [line.id]: unit }))
+    const raw = inputs[line.id] ?? ""
+    if (raw.trim() !== "") void commitOrdered(line, raw, unit)
   }
 
   async function commitReceived(line: OrderLine, raw: string) {
@@ -162,7 +195,8 @@ export function OrderSheet({
       toast.error("Quantities must be whole numbers of 0 or more.")
       return
     }
-    if (qty === line.received_qty) return
+    const each = qty === null ? null : toUnits(qty, line.ordered_unit ?? "each", line.units_per_case)
+    if (each === line.received_qty) return
     const at = localInputToIso(groupTimes[line.vendor] ?? "")
     setSaveState((s) => ({ ...s, [line.id]: "saving" }))
     const result = await recordReceiptLine({ lineId: line.id, qty, at })
@@ -172,7 +206,7 @@ export function OrderSheet({
       return
     }
     patchLine(line.id, {
-      received_qty: qty,
+      received_qty: each,
       received_at: qty === null ? null : (at ?? new Date().toISOString()),
     })
     setSaveState((s) => ({ ...s, [line.id]: "saved" }))
@@ -278,7 +312,7 @@ export function OrderSheet({
                         onClick={() =>
                           fillGroup(
                             vendorLines.filter((l) => l.ordered_qty === null),
-                            (l) => l.suggested_cases * l.units_per_case,
+                            (l) => suggestedIn(l, units[l.id] ?? initialUnit(l)),
                           )
                         }
                       >
@@ -301,7 +335,7 @@ export function OrderSheet({
                       onClick={() =>
                         fillGroup(
                           receivable.filter((l) => !l.received_at),
-                          (l) => l.ordered_qty ?? 0,
+                          (l) => Number(displayValue(l.ordered_qty ?? 0, l.ordered_unit ?? "each", l.units_per_case)),
                         )
                       }
                     >
@@ -319,6 +353,8 @@ export function OrderSheet({
                   line={line}
                   mode={mode}
                   value={inputs[line.id] ?? ""}
+                  unit={mode === "open" ? (units[line.id] ?? initialUnit(line)) : (line.ordered_unit ?? "each")}
+                  onUnitChange={(u) => changeUnit(line, u)}
                   state={saveState[line.id]}
                   onChange={(v) => setInputs((i) => ({ ...i, [line.id]: v }))}
                   onCommit={(v) => (mode === "open" ? commitOrdered(line, v) : commitReceived(line, v))}
@@ -463,6 +499,8 @@ function OrderLineRow({
   line,
   mode,
   value,
+  unit,
+  onUnitChange,
   state,
   onChange,
   onCommit,
@@ -471,6 +509,8 @@ function OrderLineRow({
   line: OrderLine
   mode: OrderStatus
   value: string
+  unit: OrderUnit
+  onUnitChange: (unit: OrderUnit) => void
   state: SaveState | undefined
   onChange: (v: string) => void
   onCommit: (v: string) => void
@@ -481,6 +521,10 @@ function OrderLineRow({
   const variance =
     line.received_qty !== null && line.ordered_qty !== null ? line.received_qty - line.ordered_qty : null
   const editable = mode === "open" || (mode === "ordered" && !skipped)
+  const allowed = allowedOrderUnits(line.order_unit, line.units_per_case)
+  const unitWord = unit === "case" && line.units_per_case > 1 ? "cases" : "each"
+  const parsed = parseQty(value)
+  const suggested = suggestedIn(line, unit)
 
   return (
     <li className={cn("flex flex-col gap-3 p-3 lg:flex-row lg:items-center lg:gap-6", skipped && "opacity-60")}>
@@ -491,7 +535,8 @@ function OrderLineRow({
         </label>
         <p className="text-sm text-muted-foreground">
           {line.brand} · {line.container_size}
-          {line.units_per_case > 1 ? ` · ${line.units_per_case}/case` : null} ·{" "}
+          {line.units_per_case > 1 ? ` · ${line.units_per_case}/case` : null}
+          {allowed.length === 1 ? (allowed[0] === "case" ? " · case only" : " · by the each") : null} ·{" "}
           <span className="font-mono text-xs">{line.sku}</span>
         </p>
       </div>
@@ -502,8 +547,8 @@ function OrderLineRow({
         <Stat label="On order" value={line.on_order} />
         <Stat
           label="Suggested"
-          value={line.suggested_cases > 0 ? `${line.suggested_cases} cs` : "—"}
-          hint={line.suggested_qty > 0 ? `need ${line.suggested_qty}` : undefined}
+          value={suggested > 0 ? `${suggested} ${unit === "case" && line.units_per_case > 1 ? "cs" : "ea"}` : "—"}
+          hint={line.suggested_qty > 0 && unit === "case" ? `need ${line.suggested_qty}` : undefined}
         />
       </dl>
 
@@ -512,7 +557,7 @@ function OrderLineRow({
           <div className="text-sm">
             <span className="block text-xs text-muted-foreground">Ordered</span>
             <span className="font-medium tabular-nums text-foreground">
-              {skipped ? "Skipped" : formatCases(line.ordered_qty ?? 0, line.units_per_case)}
+              {skipped ? "Skipped" : formatOrderQty(line.ordered_qty ?? 0, line.ordered_unit, line.units_per_case)}
             </span>
             {line.ordered_at ? (
               <span className="block text-xs text-muted-foreground">{formatDateTime(line.ordered_at)}</span>
@@ -522,9 +567,30 @@ function OrderLineRow({
 
         {editable ? (
           <div className="flex flex-col gap-1">
-            <Label htmlFor={inputId} className="text-xs text-muted-foreground">
-              {mode === "open" ? "Ordered (each)" : "Received (each)"}
-            </Label>
+            <div className="flex items-center justify-between gap-2">
+              <Label htmlFor={inputId} className="text-xs text-muted-foreground">
+                {mode === "open" ? "Ordered" : "Received"} ({unitWord})
+              </Label>
+              {mode === "open" && allowed.length > 1 ? (
+                <div role="radiogroup" aria-label={`Order ${line.product_name} by`} className="flex rounded-md border border-border p-0.5">
+                  {allowed.map((u) => (
+                    <button
+                      key={u}
+                      type="button"
+                      role="radio"
+                      aria-checked={unit === u}
+                      onClick={() => unit !== u && onUnitChange(u)}
+                      className={cn(
+                        "rounded px-2 py-0.5 text-xs",
+                        unit === u ? "bg-primary text-primary-foreground" : "text-muted-foreground hover:text-foreground",
+                      )}
+                    >
+                      {u === "case" ? "Cases" : "Each"}
+                    </button>
+                  ))}
+                </div>
+              ) : null}
+            </div>
             <div className="flex items-center gap-2">
               <Input
                 id={inputId}
@@ -556,14 +622,12 @@ function OrderLineRow({
                 ) : null}
               </span>
             </div>
-            {mode === "open" && value && line.units_per_case > 1 && parseQty(value) !== "invalid" ? (
-              <span className="text-xs text-muted-foreground">
-                {formatCases(Number(value), line.units_per_case)}
-              </span>
+            {unitWord === "cases" && typeof parsed === "number" ? (
+              <span className="text-xs text-muted-foreground">= {parsed * line.units_per_case} ea</span>
             ) : null}
             {mode === "ordered" && variance !== null && variance !== 0 ? (
               <span className={cn("text-xs", variance < 0 ? "text-destructive" : "text-muted-foreground")}>
-                {variance > 0 ? `+${variance}` : variance} vs ordered
+                {variance > 0 ? `+${variance}` : variance} ea vs ordered
               </span>
             ) : null}
           </div>
@@ -571,12 +635,12 @@ function OrderLineRow({
           <div className="text-sm">
             <span className="block text-xs text-muted-foreground">Received</span>
             <span className="font-medium tabular-nums text-foreground">
-              {formatCases(line.received_qty ?? 0, line.units_per_case)}
+              {formatOrderQty(line.received_qty ?? 0, line.ordered_unit, line.units_per_case)}
             </span>
             <span className="block text-xs text-muted-foreground">{formatDateTime(line.received_at)}</span>
             {variance ? (
               <span className={cn("block text-xs", variance < 0 ? "text-destructive" : "text-muted-foreground")}>
-                {variance > 0 ? `+${variance}` : variance} vs ordered
+                {variance > 0 ? `+${variance}` : variance} ea vs ordered
               </span>
             ) : null}
           </div>

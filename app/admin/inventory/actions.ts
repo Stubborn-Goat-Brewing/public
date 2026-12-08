@@ -3,7 +3,7 @@
 import { revalidatePath } from "next/cache"
 import { z } from "zod"
 import { getAdminSession } from "@/lib/admin/guard"
-import { BAR_CATEGORIES, CONTAINER_SIZES, PRODUCT_STATUSES } from "@/lib/inventory/format"
+import { BAR_CATEGORIES, CONTAINER_SIZES, ORDER_UNIT_RULES, PRODUCT_STATUSES } from "@/lib/inventory/format"
 import { buildItemId, uniqueItemId } from "@/lib/inventory/sku"
 import { ACCOUNT_TYPES, isHttpUrl, MAX_VENDOR_CONTACTS, ORDERING_METHODS } from "@/lib/inventory/vendors"
 
@@ -100,23 +100,25 @@ export async function submitCount(countId: unknown): Promise<Result> {
 
 export async function recordOrderLine(input: unknown): Promise<Result> {
   const parsed = z
-    .object({ lineId: uuid, qty, at: isoDate, notes: notes(500) })
+    .object({ lineId: uuid, qty, unit: z.enum(["case", "each"]).nullable(), at: isoDate, notes: notes(500) })
     .safeParse(input)
   if (!parsed.success) return invalid(parsed)
   return callRpc("record_order_line", {
     p_line_id: parsed.data.lineId,
-    p_ordered_qty: parsed.data.qty,
+    p_qty: parsed.data.qty,
+    p_unit: parsed.data.qty === null ? null : parsed.data.unit,
     p_ordered_at: parsed.data.at,
     p_notes: parsed.data.notes,
   })
 }
 
+/** `qty` is in the unit the line was ordered in (cases or each). */
 export async function recordReceiptLine(input: unknown): Promise<Result> {
   const parsed = z.object({ lineId: uuid, qty, at: isoDate }).safeParse(input)
   if (!parsed.success) return invalid(parsed)
   return callRpc("record_receipt_line", {
     p_line_id: parsed.data.lineId,
-    p_received_qty: parsed.data.qty,
+    p_qty: parsed.data.qty,
     p_received_at: parsed.data.at,
   })
 }
@@ -181,6 +183,7 @@ const productSchema = z.object({
   category: z.enum(BAR_CATEGORIES),
   container_size: z.enum(CONTAINER_SIZES, { errorMap: () => ({ message: "Choose a container size." }) }),
   units_per_case: z.number().int().min(1, "Units per case must be at least 1.").max(1000),
+  order_unit: z.enum(ORDER_UNIT_RULES, { errorMap: () => ({ message: "Choose how this product is ordered." }) }),
   status: z.enum(PRODUCT_STATUSES),
   notes: z
     .string()

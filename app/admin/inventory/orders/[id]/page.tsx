@@ -28,7 +28,7 @@ export default async function OrderDetailPage({ params }: { params: Promise<{ id
     supabase
       .from("purchase_order_lines")
       .select(
-        "id, product_id, sku, brand, product_name, container_size, units_per_case, vendor, category, par_level, on_hand, on_order, suggested_qty, suggested_cases, ordered_qty, ordered_at, ordered_by_email, received_qty, received_at, received_by_email, notes, is_added_manually",
+        "id, product_id, sku, brand, product_name, container_size, units_per_case, order_unit, vendor, category, par_level, on_hand, on_order, suggested_qty, suggested_cases, ordered_unit, ordered_qty, ordered_at, ordered_by_email, received_qty, received_at, received_by_email, notes, is_added_manually",
       )
       .eq("purchase_order_id", id)
       .order("vendor")

@@ -17,7 +17,7 @@ export default async function ProductsPage() {
     supabase
       .from("bar_products")
       .select(
-        "id, sku, brand, name, container_size, units_per_case, vendor, vendor_id, category, status, notes, bar_product_locations(location_id, is_stocked, par_level)",
+        "id, sku, brand, name, container_size, units_per_case, order_unit, vendor, vendor_id, category, status, notes, bar_product_locations(location_id, is_stocked, par_level)",
       )
       .order("sort_order")
       .order("brand"),

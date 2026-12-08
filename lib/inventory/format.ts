@@ -25,6 +25,33 @@ export type ContainerSize = (typeof CONTAINER_SIZES)[number]
 export const PRODUCT_STATUSES = ["carry", "discontinue"] as const
 export type ProductStatus = (typeof PRODUCT_STATUSES)[number]
 
+/** How a product may be ordered from its vendor. */
+export const ORDER_UNIT_RULES = ["case", "each", "either"] as const
+export type OrderUnitRule = (typeof ORDER_UNIT_RULES)[number]
+export type OrderUnit = "case" | "each"
+
+export const ORDER_UNIT_RULE_LABEL: Record<OrderUnitRule, string> = {
+  case: "Case only",
+  each: "Each only",
+  either: "Case or each",
+}
+
+/** A case of one is the same as one each, so treat it as each. */
+export function allowedOrderUnits(rule: OrderUnitRule, unitsPerCase: number): OrderUnit[] {
+  if (unitsPerCase <= 1) return ["each"]
+  return rule === "either" ? ["case", "each"] : [rule]
+}
+
+/** Converts a quantity stored in individual units into the unit it is entered in. */
+export function toOrderUnit(each: number, unit: OrderUnit, unitsPerCase: number): number {
+  return unit === "case" && unitsPerCase > 1 ? each / unitsPerCase : each
+}
+
+export function formatOrderQty(each: number, unit: OrderUnit | null, unitsPerCase: number): string {
+  if (unit === "each" || unitsPerCase <= 1) return `${each} ea`
+  return formatCases(each, unitsPerCase)
+}
+
 export type CountStatus = "draft" | "submitted"
 export type OrderStatus = "open" | "ordered" | "closed"
 
