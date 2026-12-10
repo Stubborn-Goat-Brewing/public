@@ -22,6 +22,7 @@ import {
   addOrderLine,
   closeOrder,
   completeOrdering,
+  recordLineNotReceived,
   recordOrderLine,
   recordReceiptLine,
   removeOrderLine,
@@ -36,8 +37,13 @@ import {
   formatDateTime,
   formatOrderQty,
   groupBy,
+  isoToDateInput,
+  NOT_RECEIVED_NOTE_MAX,
+  NOT_RECEIVED_REASONS,
+  notReceivedLabel,
   todayDateInput,
   toOrderUnit,
+  type NotReceivedReason,
   type OrderStatus,
   type OrderUnit,
   type OrderUnitRule,
@@ -93,8 +99,21 @@ export interface OrderLine {
   received_qty: number | null
   received_at: string | null
   received_by_email: string | null
+  not_received_reason: NotReceivedReason | null
+  not_received_note: string | null
   notes: string | null
   is_added_manually: boolean
+}
+
+/** Pre-fills each vendor's date field with the most recent date already saved for that vendor. */
+function initialGroupDates(lines: OrderLine[], status: OrderStatus): Record<string, string> {
+  const dates: Record<string, string> = {}
+  for (const line of lines) {
+    const stamp = status === "open" ? ((line.ordered_qty ?? 0) > 0 ? line.ordered_at : null) : line.received_at
+    const value = isoToDateInput(stamp)
+    if (value && (!dates[line.vendor] || value > dates[line.vendor])) dates[line.vendor] = value
+  }
+  return dates
 }
 
 type SaveState = "saving" | "saved" | "error"
@@ -152,7 +171,15 @@ export function OrderSheet({
   const [reasons, setReasons] = useState<Record<string, string>>(() =>
     Object.fromEntries(initialLines.map((l) => [l.id, l.not_ordered_reason ?? ""])),
   )
-  const [groupTimes, setGroupTimes] = useState<Record<string, string>>({})
+  const [notReceived, setNotReceived] = useState<Record<string, string>>(() =>
+    Object.fromEntries(initialLines.map((l) => [l.id, l.not_received_reason ?? ""])),
+  )
+  const [notReceivedNotes, setNotReceivedNotes] = useState<Record<string, string>>(() =>
+    Object.fromEntries(initialLines.map((l) => [l.id, l.not_received_note ?? ""])),
+  )
+  const [groupTimes, setGroupTimes] = useState<Record<string, string>>(() =>
+    initialGroupDates(initialLines, order.status),
+  )
   const [saveState, setSaveState] = useState<Record<string, SaveState>>({})
   const [notes, setNotes] = useState(order.notes ?? "")
   const [addProductId, setAddProductId] = useState("")
@@ -245,8 +272,80 @@ export function OrderSheet({
       toast.error(result?.error ?? "Could not save.")
       return
     }
-    patchLine(line.id, { received_qty: each, received_at: at })
+    patchLine(line.id, { received_qty: each, received_at: at, not_received_reason: null, not_received_note: null })
+    setNotReceived((r) => ({ ...r, [line.id]: "" }))
+    setNotReceivedNotes((n) => ({ ...n, [line.id]: "" }))
     setSaveState((s) => ({ ...s, [line.id]: "saved" }))
+  }
+
+  async function commitNotReceived(line: OrderLine, rawReason: string, rawNote: string) {
+    const reason = (rawReason || null) as NotReceivedReason | null
+    const note = reason === "other" ? rawNote.trim() : ""
+    // "Other" waits for its short reason before saving.
+    if (reason === "other" && !note) {
+      setSaveState((s) => {
+        const { [line.id]: _, ...rest } = s
+        return rest
+      })
+      return
+    }
+    if (note.length > NOT_RECEIVED_NOTE_MAX) {
+      setSaveState((s) => ({ ...s, [line.id]: "error" }))
+      toast.error(`Reason must be ${NOT_RECEIVED_NOTE_MAX} characters or fewer.`)
+      return
+    }
+    if (reason === line.not_received_reason && (reason !== "other" || note === (line.not_received_note ?? ""))) return
+    const at = reason ? dateInputToIso(groupTimes[line.vendor] || todayDateInput()) : null
+    setSaveState((s) => ({ ...s, [line.id]: "saving" }))
+    const result = await recordLineNotReceived({ lineId: line.id, reason, note: note || null, at })
+    if (!result?.ok) {
+      setSaveState((s) => ({ ...s, [line.id]: "error" }))
+      toast.error(result?.error ?? "Could not save.")
+      return
+    }
+    patchLine(line.id, {
+      not_received_reason: reason,
+      not_received_note: reason === "other" ? note : null,
+      received_qty: reason ? 0 : null,
+      received_at: reason ? at : null,
+    })
+    setInputs((i) => ({ ...i, [line.id]: reason ? "0" : "" }))
+    setSaveState((s) => ({ ...s, [line.id]: "saved" }))
+  }
+
+  /** Moves already-saved lines for a vendor to the newly chosen date. */
+  async function applyGroupDate(vendor: string, value: string) {
+    const at = dateInputToIso(value)
+    if (!at) return
+    for (const line of lines.filter((l) => l.vendor === vendor)) {
+      const stamp = mode === "open" ? line.ordered_at : line.received_at
+      if (!stamp || isoToDateInput(stamp) === value) continue
+      const unit = line.ordered_unit ?? "each"
+      const q = toOrderUnit((mode === "open" ? line.ordered_qty : line.received_qty) ?? 0, unit, line.units_per_case)
+      if (mode === "open" && !line.ordered_qty) continue
+      if (!line.not_received_reason && !Number.isInteger(q)) continue
+      let result: { ok: boolean; error?: string } | undefined
+      setSaveState((s) => ({ ...s, [line.id]: "saving" }))
+      if (mode === "open") {
+        result = await recordOrderLine({ lineId: line.id, qty: q, unit, at, notes: line.notes, notOrderedReason: null })
+      } else if (line.not_received_reason) {
+        result = await recordLineNotReceived({
+          lineId: line.id,
+          reason: line.not_received_reason,
+          note: line.not_received_note,
+          at,
+        })
+      } else {
+        result = await recordReceiptLine({ lineId: line.id, qty: q, at })
+      }
+      if (!result?.ok) {
+        setSaveState((s) => ({ ...s, [line.id]: "error" }))
+        toast.error(result?.error ?? "Could not update the date.")
+        return
+      }
+      patchLine(line.id, mode === "open" ? { ordered_at: at } : { received_at: at })
+      setSaveState((s) => ({ ...s, [line.id]: "saved" }))
+    }
   }
 
   async function fillGroup(vendorLines: OrderLine[], value: (l: OrderLine) => number) {
@@ -336,8 +435,10 @@ export function OrderSheet({
                       id={timeId}
                       type="date"
                       className="h-9 w-auto"
+                      max={todayDateInput()}
                       value={groupTimes[vendor] ?? ""}
                       onChange={(e) => setGroupTimes((g) => ({ ...g, [vendor]: e.target.value }))}
+                      onBlur={(e) => void applyGroupDate(vendor, e.currentTarget.value)}
                     />
                   </div>
                   {mode === "ordered" && receivable.length > 0 ? (
@@ -374,6 +475,14 @@ export function OrderSheet({
                   reason={reasons[line.id] ?? ""}
                   onReasonChange={(r) => setReasons((rs) => ({ ...rs, [line.id]: r }))}
                   onReasonCommit={(r) => commitOrdered(line, inputs[line.id] ?? "", undefined, r)}
+                  notReceived={notReceived[line.id] ?? ""}
+                  onNotReceivedChange={(r) => {
+                    setNotReceived((s) => ({ ...s, [line.id]: r }))
+                    if (r !== "other") void commitNotReceived(line, r, "")
+                  }}
+                  notReceivedNote={notReceivedNotes[line.id] ?? ""}
+                  onNotReceivedNoteChange={(n) => setNotReceivedNotes((s) => ({ ...s, [line.id]: n }))}
+                  onNotReceivedNoteCommit={(n) => commitNotReceived(line, "other", n)}
                   onRemove={
                     mode === "open" && line.is_added_manually
                       ? () => runTransition(() => removeOrderLine(line.id), "Item removed.")
@@ -525,6 +634,11 @@ function OrderLineRow({
   reason,
   onReasonChange,
   onReasonCommit,
+  notReceived,
+  onNotReceivedChange,
+  notReceivedNote,
+  onNotReceivedNoteChange,
+  onNotReceivedNoteCommit,
   onRemove,
 }: {
   line: OrderLine
@@ -538,13 +652,23 @@ function OrderLineRow({
   reason: string
   onReasonChange: (v: string) => void
   onReasonCommit: (v: string) => void
+  notReceived: string
+  onNotReceivedChange: (v: string) => void
+  notReceivedNote: string
+  onNotReceivedNoteChange: (v: string) => void
+  onNotReceivedNoteCommit: (v: string) => void
   onRemove?: () => void
 }) {
   const reasonId = `reason-${line.id}`
   const inputId = `line-${line.id}`
+  const notReceivedId = `not-received-${line.id}`
+  const notReceivedNoteId = `not-received-note-${line.id}`
   const skipped = mode !== "open" && (line.ordered_qty ?? 0) === 0
+  const isNotReceived = Boolean(notReceived || line.not_received_reason)
   const variance =
-    line.received_qty !== null && line.ordered_qty !== null ? line.received_qty - line.ordered_qty : null
+    !line.not_received_reason && line.received_qty !== null && line.ordered_qty !== null
+      ? line.received_qty - line.ordered_qty
+      : null
   const editable = mode === "open" || (mode === "ordered" && !skipped)
   const allowed = allowedOrderUnits(line.order_unit, line.units_per_case)
   const unitWord = unit === "case" && line.units_per_case > 1 ? "cases" : "each"
@@ -636,6 +760,7 @@ function OrderLineRow({
                 min={0}
                 step={1}
                 placeholder="—"
+                disabled={mode === "ordered" && isNotReceived}
                 value={value}
                 onChange={(e) => onChange(e.target.value)}
                 onFocus={(e) => e.currentTarget.select()}
@@ -693,6 +818,73 @@ function OrderLineRow({
                 {variance > 0 ? `+${variance}` : variance} ea vs ordered
               </span>
             ) : null}
+            {mode === "ordered" && line.received_at ? (
+              <span className="text-xs text-muted-foreground">
+                {line.not_received_reason ? "Marked" : "Received"} {formatDate(line.received_at)}
+              </span>
+            ) : null}
+            {mode === "ordered" ? (
+              <div className="flex flex-col gap-1">
+                <Label htmlFor={notReceivedId} className="text-xs text-muted-foreground">
+                  Not received?
+                </Label>
+                <select
+                  id={notReceivedId}
+                  value={notReceived}
+                  onChange={(e) => onNotReceivedChange(e.target.value)}
+                  className={cn(
+                    "h-9 w-full rounded-md border border-input bg-background px-2 text-sm text-foreground lg:w-56",
+                    isNotReceived && "border-destructive/60",
+                  )}
+                >
+                  <option value="">No, item was received</option>
+                  {NOT_RECEIVED_REASONS.map((r) => (
+                    <option key={r.value} value={r.value}>
+                      {r.label}
+                    </option>
+                  ))}
+                </select>
+                {notReceived === "other" ? (
+                  <>
+                    <Label htmlFor={notReceivedNoteId} className="sr-only">
+                      Reason not received (required)
+                    </Label>
+                    <Input
+                      id={notReceivedNoteId}
+                      required
+                      aria-required
+                      maxLength={NOT_RECEIVED_NOTE_MAX}
+                      autoFocus={!notReceivedNote}
+                      placeholder="Why wasn't it received?"
+                      value={notReceivedNote}
+                      onChange={(e) => onNotReceivedNoteChange(e.target.value)}
+                      onBlur={(e) => onNotReceivedNoteCommit(e.currentTarget.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === "Enter" && !e.nativeEvent.isComposing && e.keyCode !== 229) {
+                          e.preventDefault()
+                          e.currentTarget.blur()
+                        }
+                      }}
+                      aria-invalid={!notReceivedNote.trim() || undefined}
+                      aria-describedby={`${notReceivedNoteId}-count`}
+                      className={cn("h-9 w-full lg:w-56", !notReceivedNote.trim() && "border-destructive")}
+                    />
+                    <span id={`${notReceivedNoteId}-count`} className="text-right text-xs text-muted-foreground">
+                      {notReceivedNote.length}/{NOT_RECEIVED_NOTE_MAX}
+                    </span>
+                  </>
+                ) : null}
+              </div>
+            ) : null}
+          </div>
+        ) : mode === "closed" && !skipped && line.not_received_reason ? (
+          <div className="text-sm">
+            <span className="block text-xs text-muted-foreground">Received</span>
+            <span className="font-medium text-destructive">Not received</span>
+            <span className="block max-w-56 text-xs leading-relaxed text-muted-foreground">
+              {notReceivedLabel(line.not_received_reason, line.not_received_note)}
+            </span>
+            <span className="block text-xs text-muted-foreground">{formatDate(line.received_at)}</span>
           </div>
         ) : mode === "closed" && !skipped ? (
           <div className="text-sm">
