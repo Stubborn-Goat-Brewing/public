@@ -153,6 +153,7 @@ export function isoToDateInput(iso: string | null | undefined): string {
 }
 
 export const NOT_RECEIVED_REASONS = [
+  { value: "partial", label: "Partial order received" },
   { value: "cancelled", label: "Cancelled" },
   { value: "backordered", label: "Backordered" },
   { value: "discontinued", label: "No longer available" },

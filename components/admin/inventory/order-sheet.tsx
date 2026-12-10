@@ -272,9 +272,17 @@ export function OrderSheet({
       toast.error(result?.error ?? "Could not save.")
       return
     }
-    patchLine(line.id, { received_qty: each, received_at: at, not_received_reason: null, not_received_note: null })
-    setNotReceived((r) => ({ ...r, [line.id]: "" }))
-    setNotReceivedNotes((n) => ({ ...n, [line.id]: "" }))
+    const short = each !== null && each < (line.ordered_qty ?? 0)
+    patchLine(
+      line.id,
+      short
+        ? { received_qty: each, received_at: at }
+        : { received_qty: each, received_at: at, not_received_reason: null, not_received_note: null },
+    )
+    if (!short) {
+      setNotReceived((r) => ({ ...r, [line.id]: "" }))
+      setNotReceivedNotes((n) => ({ ...n, [line.id]: "" }))
+    }
     setSaveState((s) => ({ ...s, [line.id]: "saved" }))
   }
 
@@ -306,10 +314,7 @@ export function OrderSheet({
     patchLine(line.id, {
       not_received_reason: reason,
       not_received_note: reason === "other" ? note : null,
-      received_qty: reason ? 0 : null,
-      received_at: reason ? at : null,
     })
-    setInputs((i) => ({ ...i, [line.id]: reason ? "0" : "" }))
     setSaveState((s) => ({ ...s, [line.id]: "saved" }))
   }
 
@@ -323,18 +328,11 @@ export function OrderSheet({
       const unit = line.ordered_unit ?? "each"
       const q = toOrderUnit((mode === "open" ? line.ordered_qty : line.received_qty) ?? 0, unit, line.units_per_case)
       if (mode === "open" && !line.ordered_qty) continue
-      if (!line.not_received_reason && !Number.isInteger(q)) continue
+      if (!Number.isInteger(q)) continue
       let result: { ok: boolean; error?: string } | undefined
       setSaveState((s) => ({ ...s, [line.id]: "saving" }))
       if (mode === "open") {
         result = await recordOrderLine({ lineId: line.id, qty: q, unit, at, notes: line.notes, notOrderedReason: null })
-      } else if (line.not_received_reason) {
-        result = await recordLineNotReceived({
-          lineId: line.id,
-          reason: line.not_received_reason,
-          note: line.not_received_note,
-          at,
-        })
       } else {
         result = await recordReceiptLine({ lineId: line.id, qty: q, at })
       }
@@ -664,11 +662,10 @@ function OrderLineRow({
   const notReceivedId = `not-received-${line.id}`
   const notReceivedNoteId = `not-received-note-${line.id}`
   const skipped = mode !== "open" && (line.ordered_qty ?? 0) === 0
-  const isNotReceived = Boolean(notReceived || line.not_received_reason)
+  const isNotReceived = Boolean(notReceived)
+  const receivedShort = line.received_qty !== null && line.received_qty < (line.ordered_qty ?? 0)
   const variance =
-    !line.not_received_reason && line.received_qty !== null && line.ordered_qty !== null
-      ? line.received_qty - line.ordered_qty
-      : null
+    line.received_qty !== null && line.ordered_qty !== null ? line.received_qty - line.ordered_qty : null
   const editable = mode === "open" || (mode === "ordered" && !skipped)
   const allowed = allowedOrderUnits(line.order_unit, line.units_per_case)
   const unitWord = unit === "case" && line.units_per_case > 1 ? "cases" : "each"
@@ -760,7 +757,6 @@ function OrderLineRow({
                 min={0}
                 step={1}
                 placeholder="—"
-                disabled={mode === "ordered" && isNotReceived}
                 value={value}
                 onChange={(e) => onChange(e.target.value)}
                 onFocus={(e) => e.currentTarget.select()}
@@ -820,13 +816,13 @@ function OrderLineRow({
             ) : null}
             {mode === "ordered" && line.received_at ? (
               <span className="text-xs text-muted-foreground">
-                {line.not_received_reason ? "Marked" : "Received"} {formatDate(line.received_at)}
+                Received {formatDate(line.received_at)}
               </span>
             ) : null}
-            {mode === "ordered" ? (
+            {mode === "ordered" && receivedShort ? (
               <div className="flex flex-col gap-1">
                 <Label htmlFor={notReceivedId} className="text-xs text-muted-foreground">
-                  Not received?
+                  Why wasn&apos;t it all received?
                 </Label>
                 <select
                   id={notReceivedId}
@@ -837,7 +833,7 @@ function OrderLineRow({
                     isNotReceived && "border-destructive/60",
                   )}
                 >
-                  <option value="">No, item was received</option>
+                  <option value="">Choose a reason…</option>
                   {NOT_RECEIVED_REASONS.map((r) => (
                     <option key={r.value} value={r.value}>
                       {r.label}
@@ -877,15 +873,6 @@ function OrderLineRow({
               </div>
             ) : null}
           </div>
-        ) : mode === "closed" && !skipped && line.not_received_reason ? (
-          <div className="text-sm">
-            <span className="block text-xs text-muted-foreground">Received</span>
-            <span className="font-medium text-destructive">Not received</span>
-            <span className="block max-w-56 text-xs leading-relaxed text-muted-foreground">
-              {notReceivedLabel(line.not_received_reason, line.not_received_note)}
-            </span>
-            <span className="block text-xs text-muted-foreground">{formatDate(line.received_at)}</span>
-          </div>
         ) : mode === "closed" && !skipped ? (
           <div className="text-sm">
             <span className="block text-xs text-muted-foreground">Received</span>
@@ -893,6 +880,11 @@ function OrderLineRow({
               {formatOrderQty(line.received_qty ?? 0, line.ordered_unit, line.units_per_case)}
             </span>
             <span className="block text-xs text-muted-foreground">{formatDate(line.received_at)}</span>
+            {line.not_received_reason ? (
+              <span className="block max-w-56 text-xs leading-relaxed text-destructive">
+                {notReceivedLabel(line.not_received_reason, line.not_received_note)}
+              </span>
+            ) : null}
             {variance ? (
               <span className={cn("block text-xs", variance < 0 ? "text-destructive" : "text-muted-foreground")}>
                 {variance > 0 ? `+${variance}` : variance} ea vs ordered
