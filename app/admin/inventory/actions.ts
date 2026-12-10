@@ -138,6 +138,29 @@ export async function recordReceiptLine(input: unknown): Promise<Result> {
   })
 }
 
+/** Marks an ordered item as not received with a reason, or clears it when `reason` is null. */
+export async function recordLineNotReceived(input: unknown): Promise<Result> {
+  const parsed = z
+    .object({
+      lineId: uuid,
+      reason: z.enum(["cancelled", "backordered", "discontinued", "out_of_stock", "other"]).nullable(),
+      note: z.string().trim().max(50, "Reason must be 50 characters or fewer.").nullable().optional(),
+      at: isoDate,
+    })
+    .safeParse(input)
+  if (!parsed.success) return invalid(parsed)
+  const note = parsed.data.reason === "other" ? parsed.data.note || null : null
+  if (parsed.data.reason === "other" && !note) {
+    return { ok: false, error: "Enter a short reason this item was not received." }
+  }
+  return callRpc("record_line_not_received", {
+    p_line_id: parsed.data.lineId,
+    p_reason: parsed.data.reason,
+    p_note: note,
+    p_at: parsed.data.reason ? parsed.data.at : null,
+  })
+}
+
 export async function addOrderLine(poId: unknown, productId: unknown): Promise<Result> {
   const parsed = z.object({ poId: uuid, productId: uuid }).safeParse({ poId, productId })
   if (!parsed.success) return invalid(parsed)
