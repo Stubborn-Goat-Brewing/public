@@ -4,10 +4,8 @@ import { useState, useTransition } from "react"
 import { useSearchParams } from "next/navigation"
 import { Loader2 } from "lucide-react"
 import { Button } from "@/components/ui/button"
-import { Input } from "@/components/ui/input"
-import { Label } from "@/components/ui/label"
 import { Card, CardContent } from "@/components/ui/card"
-import { signInWithPassword, startGoogleSignIn } from "./actions"
+import { startGoogleSignIn } from "./actions"
 
 const CALLBACK_ERRORS: Record<string, string> = {
   not_authorized: "This account does not have admin access. Ask a system admin to add you.",
@@ -31,14 +29,11 @@ export function LoginForm() {
   const next = searchParams.get("next") ?? "/admin"
 
   const [error, setError] = useState<string | null>(CALLBACK_ERRORS[searchParams.get("error") ?? ""] ?? null)
-  const [showPassword, setShowPassword] = useState(false)
-  const [isGooglePending, startGoogle] = useTransition()
-  const [isPasswordPending, startPassword] = useTransition()
-  const busy = isGooglePending || isPasswordPending
+  const [isPending, startTransition] = useTransition()
 
   function handleGoogle() {
     setError(null)
-    startGoogle(async () => {
+    startTransition(async () => {
       const result = await startGoogleSignIn(next)
       if (result.error || !result.redirect) {
         setError(result.error ?? "Could not start Google sign-in.")
@@ -54,27 +49,11 @@ export function LoginForm() {
     })
   }
 
-  function handlePassword(formData: FormData) {
-    setError(null)
-    startPassword(async () => {
-      const result = await signInWithPassword(formData)
-      if (result?.error) {
-        setError(result.error)
-        return
-      }
-      // Full page navigation so the middleware runs with the new cookie and
-      // the RSC cache is fully cleared.
-      if (result?.redirect) {
-        window.location.href = result.redirect
-      }
-    })
-  }
-
   return (
     <Card>
       <CardContent className="flex flex-col gap-4 pt-6">
-        <Button type="button" variant="outline" className="w-full" onClick={handleGoogle} disabled={busy}>
-          {isGooglePending ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" /> : <GoogleMark />}
+        <Button type="button" variant="outline" className="w-full" onClick={handleGoogle} disabled={isPending}>
+          {isPending ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" /> : <GoogleMark />}
           Sign in with Google
         </Button>
         <p className="text-center text-xs leading-relaxed text-muted-foreground">
@@ -85,43 +64,6 @@ export function LoginForm() {
           <p role="alert" className="text-sm text-destructive">
             {error}
           </p>
-        )}
-
-        {showPassword ? (
-          <form action={handlePassword} className="flex flex-col gap-4 border-t border-border pt-4">
-            <input type="hidden" name="next" value={next} />
-
-            <div className="flex flex-col gap-2">
-              <Label htmlFor="email">Email</Label>
-              <Input
-                id="email"
-                name="email"
-                type="email"
-                autoComplete="username"
-                required
-                disabled={busy}
-                placeholder="you@stubborngoatbrewing.com"
-              />
-            </div>
-
-            <div className="flex flex-col gap-2">
-              <Label htmlFor="password">Password</Label>
-              <Input id="password" name="password" type="password" autoComplete="current-password" required disabled={busy} />
-            </div>
-
-            <Button type="submit" className="w-full" disabled={busy}>
-              {isPasswordPending && <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />}
-              Sign in with password
-            </Button>
-          </form>
-        ) : (
-          <button
-            type="button"
-            onClick={() => setShowPassword(true)}
-            className="self-center text-xs text-muted-foreground underline-offset-4 hover:text-foreground hover:underline"
-          >
-            Use email and password instead
-          </button>
         )}
       </CardContent>
     </Card>

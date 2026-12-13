@@ -2,7 +2,7 @@
 
 import { useState, useTransition } from "react"
 import { useRouter } from "next/navigation"
-import { KeyRound, Pencil, Plus } from "lucide-react"
+import { Pencil, Plus } from "lucide-react"
 import { toast } from "sonner"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
@@ -17,7 +17,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
-import { createStaffUser, resetStaffPassword, updateStaffUser } from "@/app/admin/settings/user-actions"
+import { createStaffUser, updateStaffUser } from "@/app/admin/settings/user-actions"
 
 export interface StaffUser {
   user_id: string
@@ -33,7 +33,7 @@ export interface RoleOption {
   description: string
 }
 
-type Editing = { mode: "new" } | { mode: "edit"; user: StaffUser } | { mode: "password"; user: StaffUser } | null
+type Editing = { mode: "new" } | { mode: "edit"; user: StaffUser } | null
 
 export function UsersTable({
   users,
@@ -109,14 +109,6 @@ export function UsersTable({
                   </TableCell>
                   <TableCell>
                     <div className="flex justify-end gap-1">
-                      <Button
-                        size="icon"
-                        variant="ghost"
-                        onClick={() => setEditing({ mode: "password", user: u })}
-                        aria-label={`Reset password for ${u.email}`}
-                      >
-                        <KeyRound className="h-4 w-4" aria-hidden="true" />
-                      </Button>
                       <Button size="icon" variant="ghost" onClick={() => setEditing({ mode: "edit", user: u })} aria-label={`Edit ${u.email}`}>
                         <Pencil className="h-4 w-4" aria-hidden="true" />
                       </Button>
@@ -129,9 +121,7 @@ export function UsersTable({
         </Table>
       </div>
 
-      {editing?.mode === "password" ? (
-        <PasswordDialog key={`pw-${editing.user.user_id}`} user={editing.user} onClose={() => setEditing(null)} />
-      ) : editing ? (
+      {editing ? (
         <UserDialog
           key={editing.mode === "new" ? "new" : editing.user.user_id}
           user={editing.mode === "edit" ? editing.user : null}
@@ -159,7 +149,6 @@ function UserDialog({
   const [pending, startTransition] = useTransition()
   const [email, setEmail] = useState(user?.email ?? "")
   const [name, setName] = useState(user?.display_name ?? "")
-  const [password, setPassword] = useState("")
   const [isActive, setIsActive] = useState(user?.is_active ?? true)
   const [selected, setSelected] = useState<string[]>(user?.roles ?? [])
 
@@ -174,18 +163,12 @@ function UserDialog({
     startTransition(async () => {
       const result = user
         ? await updateStaffUser({ user_id: user.user_id, display_name: name, is_active: isActive, roles: selected })
-        : await createStaffUser({ email, display_name: name, roles: selected, password })
+        : await createStaffUser({ email, display_name: name, roles: selected })
       if (!result.ok) {
         toast.error(result.error ?? "Could not save user.")
         return
       }
-      toast.success(
-        user
-          ? "User updated."
-          : password
-            ? "User added. Share the temporary password with them."
-            : "User added. They can sign in with Google.",
-      )
+      toast.success(user ? "User updated." : "User added. They can sign in with Google.")
       onClose()
       router.refresh()
     })
@@ -222,23 +205,6 @@ function UserDialog({
             <Label htmlFor="user-name">Name</Label>
             <Input id="user-name" maxLength={120} autoComplete="off" value={name} onChange={(e) => setName(e.target.value)} />
           </div>
-          {user ? null : (
-            <div className="flex flex-col gap-1.5">
-              <Label htmlFor="user-password">Temporary password (optional)</Label>
-              <Input
-                id="user-password"
-                type="password"
-                minLength={10}
-                maxLength={72}
-                autoComplete="new-password"
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-              />
-              <p className="text-xs text-muted-foreground">
-                Leave blank for Google sign-in only. Otherwise at least 10 characters.
-              </p>
-            </div>
-          )}
 
           <fieldset className="flex flex-col gap-2">
             <legend className="mb-1 text-sm font-medium text-foreground">Roles</legend>
@@ -287,59 +253,6 @@ function UserDialog({
             </Button>
             <Button type="submit" disabled={pending || selected.length === 0}>
               {pending ? "Saving..." : user ? "Save changes" : "Add user"}
-            </Button>
-          </DialogFooter>
-        </form>
-      </DialogContent>
-    </Dialog>
-  )
-}
-
-function PasswordDialog({ user, onClose }: { user: StaffUser; onClose: () => void }) {
-  const [pending, startTransition] = useTransition()
-  const [password, setPassword] = useState("")
-
-  function submit(e: React.FormEvent) {
-    e.preventDefault()
-    startTransition(async () => {
-      const result = await resetStaffPassword({ user_id: user.user_id, password })
-      if (!result.ok) {
-        toast.error(result.error ?? "Could not reset password.")
-        return
-      }
-      toast.success("Password reset. Share the new temporary password with them.")
-      onClose()
-    })
-  }
-
-  return (
-    <Dialog open onOpenChange={(open) => !open && onClose()}>
-      <DialogContent className="sm:max-w-md">
-        <form onSubmit={submit} className="flex flex-col gap-4">
-          <DialogHeader>
-            <DialogTitle>Reset password</DialogTitle>
-            <DialogDescription>Set a new temporary password for {user.display_name ?? user.email}.</DialogDescription>
-          </DialogHeader>
-          <div className="flex flex-col gap-1.5">
-            <Label htmlFor="reset-password">New temporary password</Label>
-            <Input
-              id="reset-password"
-              type="password"
-              required
-              minLength={10}
-              maxLength={72}
-              autoComplete="new-password"
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-            />
-            <p className="text-xs text-muted-foreground">At least 10 characters.</p>
-          </div>
-          <DialogFooter className="gap-2">
-            <Button type="button" variant="outline" onClick={onClose}>
-              Cancel
-            </Button>
-            <Button type="submit" disabled={pending}>
-              {pending ? "Saving..." : "Reset password"}
             </Button>
           </DialogFooter>
         </form>

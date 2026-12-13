@@ -11,7 +11,6 @@ type Result = { ok: boolean; error?: string }
 const DENIED: Result = { ok: false, error: "You do not have permission to manage users, or your session expired." }
 const ROLE_KEYS = ["system_admin", "inventory_submitter", "inventory_manager", "ordering_manager", "event_manager"] as const
 
-const password = z.string().min(10, "Passwords must be at least 10 characters.").max(72)
 const roles = z.array(z.enum(ROLE_KEYS)).min(1, "Assign at least one role.")
 const displayName = z.string().trim().max(120).optional().transform((v) => v || null)
 
@@ -25,8 +24,6 @@ const createSchema = z.object({
     .refine(isStaffEmail, `Staff must use an @${STAFF_EMAIL_DOMAIN} address.`),
   display_name: displayName,
   roles,
-  // Optional: Google sign-in users don't need one.
-  password: z.union([z.literal(""), password]).optional().transform((v) => v || undefined),
 })
 
 const updateSchema = z.object({
@@ -35,8 +32,6 @@ const updateSchema = z.object({
   is_active: z.boolean(),
   roles,
 })
-
-const resetSchema = z.object({ user_id: z.string().uuid(), password })
 
 function firstIssue(error: z.ZodError) {
   return error.issues[0]?.message ?? "Invalid input."
@@ -68,7 +63,6 @@ export async function createStaffUser(input: unknown): Promise<Result> {
   } else {
     const { data, error } = await createAdminClient().auth.admin.createUser({
       email: v.email,
-      password: v.password,
       email_confirm: true,
     })
     if (error || !data.user) return { ok: false, error: error?.message ?? "Could not create the account." }
@@ -112,22 +106,5 @@ export async function updateStaffUser(input: unknown): Promise<Result> {
   }
 
   revalidatePath("/admin/settings/users")
-  return { ok: true }
-}
-
-export async function resetStaffPassword(input: unknown): Promise<Result> {
-  const parsed = resetSchema.safeParse(input)
-  if (!parsed.success) return { ok: false, error: firstIssue(parsed.error) }
-  const session = await getAdminSession("users.manage")
-  if (!session) return DENIED
-  const v = parsed.data
-
-  const { data: staff } = await session.supabase.from("admin_users").select("user_id").eq("user_id", v.user_id).maybeSingle()
-  if (!staff) return { ok: false, error: "Staff account not found." }
-
-  const { error } = await createAdminClient().auth.admin.updateUserById(v.user_id, { password: v.password })
-  if (error) return { ok: false, error: error.message }
-
-  await session.supabase.rpc("log_staff_password_reset", { p_user_id: v.user_id })
   return { ok: true }
 }
