@@ -674,11 +674,14 @@ function OrderLineRow({
           {line.is_added_manually ? <span className="ml-2 text-xs font-normal text-muted-foreground">Added</span> : null}
         </label>
         <dl className="mt-1 flex flex-col text-sm leading-relaxed text-muted-foreground">
-          <ProductDetail label="Container" value={line.container_size} />
-          <ProductDetail
-            label="Case size"
-            value={line.units_per_case > 1 ? `${line.units_per_case} per case` : "Single unit"}
-          />
+          <div>
+            <dt className="sr-only">Container and case size</dt>
+            <dd className="text-card-foreground">
+              {[line.container_size?.trim(), line.units_per_case > 1 ? `${line.units_per_case} per case` : "Single unit"]
+                .filter(Boolean)
+                .join(", ")}
+            </dd>
+          </div>
           <ProductDetail label="Item #" value={<span className="font-mono text-xs">{line.sku}</span>} />
         </dl>
       </div>
