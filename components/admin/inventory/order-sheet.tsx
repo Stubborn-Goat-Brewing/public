@@ -784,7 +784,7 @@ function OrderLineRow({
                 />
               </div>
             ) : null}
-            {unitWord === "cases" && typeof parsed === "number" && parsed > 0 ? (
+            {mode === "open" && unitWord === "cases" && typeof parsed === "number" && parsed > 0 ? (
               <span className="text-xs text-muted-foreground">= {parsed * line.units_per_case} ea</span>
             ) : null}
             {mode === "ordered" && variance !== null && variance !== 0 ? (
