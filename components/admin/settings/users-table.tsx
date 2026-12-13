@@ -179,7 +179,13 @@ function UserDialog({
         toast.error(result.error ?? "Could not save user.")
         return
       }
-      toast.success(user ? "User updated." : "User added. Share the temporary password with them.")
+      toast.success(
+        user
+          ? "User updated."
+          : password
+            ? "User added. Share the temporary password with them."
+            : "User added. They can sign in with Google.",
+      )
       onClose()
       router.refresh()
     })
@@ -194,7 +200,7 @@ function UserDialog({
             <DialogDescription>
               {user
                 ? "Change this person's name, roles, or access."
-                : "Creates a sign-in account. They can change the temporary password from Settings after signing in."}
+                : "Gives a @stubborngoatbrewing.com Workspace account access. They sign in with Google."}
             </DialogDescription>
           </DialogHeader>
 
@@ -218,18 +224,19 @@ function UserDialog({
           </div>
           {user ? null : (
             <div className="flex flex-col gap-1.5">
-              <Label htmlFor="user-password">Temporary password</Label>
+              <Label htmlFor="user-password">Temporary password (optional)</Label>
               <Input
                 id="user-password"
                 type="password"
-                required
                 minLength={10}
                 maxLength={72}
                 autoComplete="new-password"
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
               />
-              <p className="text-xs text-muted-foreground">At least 10 characters.</p>
+              <p className="text-xs text-muted-foreground">
+                Leave blank for Google sign-in only. Otherwise at least 10 characters.
+              </p>
             </div>
           )}
 

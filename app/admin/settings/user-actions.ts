@@ -4,6 +4,7 @@ import { revalidatePath } from "next/cache"
 import { z } from "zod"
 import { getAdminSession } from "@/lib/admin/guard"
 import { createAdminClient } from "@/lib/supabase/session"
+import { isStaffEmail, STAFF_EMAIL_DOMAIN } from "@/lib/admin/sso"
 
 type Result = { ok: boolean; error?: string }
 
@@ -15,10 +16,17 @@ const roles = z.array(z.enum(ROLE_KEYS)).min(1, "Assign at least one role.")
 const displayName = z.string().trim().max(120).optional().transform((v) => v || null)
 
 const createSchema = z.object({
-  email: z.string().trim().toLowerCase().email("Enter a valid email address.").max(254),
+  email: z
+    .string()
+    .trim()
+    .toLowerCase()
+    .email("Enter a valid email address.")
+    .max(254)
+    .refine(isStaffEmail, `Staff must use an @${STAFF_EMAIL_DOMAIN} address.`),
   display_name: displayName,
   roles,
-  password,
+  // Optional: Google sign-in users don't need one.
+  password: z.union([z.literal(""), password]).optional().transform((v) => v || undefined),
 })
 
 const updateSchema = z.object({

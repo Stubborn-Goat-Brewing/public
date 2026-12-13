@@ -3,6 +3,7 @@ import { redirect } from "next/navigation"
 import type { SupabaseClient } from "@supabase/supabase-js"
 import { createSessionClient } from "@/lib/supabase/session"
 import { hasAny, type Permission } from "@/lib/admin/permissions"
+import { isStaffEmail } from "@/lib/admin/sso"
 
 export interface AdminSession {
   userId: string
@@ -36,6 +37,7 @@ const loadSession = cache(async (): Promise<AdminSession | "signed_out" | "not_s
     data: { user },
   } = await supabase.auth.getUser()
   if (!user) return "signed_out"
+  if (!isStaffEmail(user.email)) return "not_staff"
 
   const { data } = await supabase.rpc("my_staff_profile")
   const profile = data as StaffProfileRow | null
