@@ -1,6 +1,6 @@
 "use client"
 
-import { useState, useTransition } from "react"
+import { useCallback, useEffect, useRef, useState, useTransition } from "react"
 import { useSearchParams } from "next/navigation"
 import { Loader2 } from "lucide-react"
 import { Button } from "@/components/ui/button"
@@ -31,7 +31,23 @@ export function LoginForm() {
   const [error, setError] = useState<string | null>(CALLBACK_ERRORS[searchParams.get("error") ?? ""] ?? null)
   const [isPending, startTransition] = useTransition()
 
-  function handleGoogle() {
+  const [inFrame, setInFrame] = useState(false)
+  const autoStart = searchParams.get("sso") === "1"
+  const autoStarted = useRef(false)
+
+  const handleGoogle = useCallback(() => {
+    // Inside an iframe (the v0 preview) the sign-in cookie would be
+    // third-party and Google refuses to be framed, so reopen this page in a
+    // top-level tab and run the whole flow there.
+    if (window.self !== window.top) {
+      const url = new URL("/admin/login", window.location.origin)
+      url.searchParams.set("next", next)
+      url.searchParams.set("sso", "1")
+      window.open(url.toString(), "_blank", "noopener")
+      setInFrame(true)
+      return
+    }
+
     setError(null)
     startTransition(async () => {
       const result = await startGoogleSignIn(next)
@@ -39,15 +55,16 @@ export function LoginForm() {
         setError(result.error ?? "Could not start Google sign-in.")
         return
       }
-      // Google refuses to render its sign-in page inside an iframe, so break
-      // out of embeds (like the v0 preview) instead of navigating the frame.
-      if (window.self !== window.top) {
-        window.open(result.redirect, "_blank", "noopener")
-      } else {
-        window.location.href = result.redirect
-      }
+      window.location.href = result.redirect
     })
-  }
+  }, [next])
+
+  useEffect(() => {
+    if (autoStart && !autoStarted.current && window.self === window.top) {
+      autoStarted.current = true
+      handleGoogle()
+    }
+  }, [autoStart, handleGoogle])
 
   return (
     <Card>
@@ -59,6 +76,12 @@ export function LoginForm() {
         <p className="text-center text-xs leading-relaxed text-muted-foreground">
           Use your @stubborngoatbrewing.com Workspace account.
         </p>
+
+        {inFrame && (
+          <p role="status" className="text-sm leading-relaxed text-muted-foreground">
+            Sign-in opened in a new tab. Finish there and keep testing in that tab.
+          </p>
+        )}
 
         {error && (
           <p role="alert" className="text-sm text-destructive">

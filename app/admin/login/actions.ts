@@ -13,12 +13,19 @@ export interface LoginResult {
   redirect?: string
 }
 
+/**
+ * v0 preview hosts (*.v0.build) return straight to their own /auth/callback:
+ * the v0 redirect proxy reopens the chat at "/" and drops the OAuth code, so
+ * the session is never created. Sign-in runs in a top-level tab (see
+ * LoginForm), so the PKCE cookie and the callback share one first-party origin.
+ */
 async function callbackUrl(): Promise<string> {
-  if (process.env.NEXT_PUBLIC_DEV_SUPABASE_REDIRECT_URL) return process.env.NEXT_PUBLIC_DEV_SUPABASE_REDIRECT_URL
   const h = await headers()
-  const host = h.get("x-forwarded-host") ?? h.get("host")
+  const host = h.get("x-forwarded-host") ?? h.get("host") ?? ""
   const proto = h.get("x-forwarded-proto") ?? "https"
-  return `${proto}://${host}/auth/callback`
+  const own = `${proto}://${host}/auth/callback`
+  if (host.endsWith(".v0.build")) return own
+  return process.env.NEXT_PUBLIC_DEV_SUPABASE_REDIRECT_URL ?? own
 }
 
 /**
