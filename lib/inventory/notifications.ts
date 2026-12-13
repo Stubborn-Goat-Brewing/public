@@ -3,16 +3,37 @@ import "server-only"
 import { headers } from "next/headers"
 import { Resend } from "resend"
 import type { SupabaseClient } from "@supabase/supabase-js"
+import { notReceivedLabel } from "@/lib/inventory/format"
 
 const OPERATIONS_EMAIL = "operations@stubborngoatbrewing.com"
 
 type Detail = [label: string, value: string | number | null | undefined]
+
+interface ItemTable {
+  title: string
+  columns: string[]
+  rows: string[][]
+}
 
 interface Notification {
   subject: string
   heading: string
   details: Detail[]
   path: string
+  table?: ItemTable
+}
+
+function tableHtml({ title, columns, rows }: ItemTable) {
+  const cell = "padding:6px 10px;border-bottom:1px solid #e5e5e5;text-align:left;vertical-align:top"
+  return `<h3 style="margin:24px 0 8px">${escapeHtml(title)}</h3>
+<table cellpadding="0" style="border-collapse:collapse;font-size:14px">
+<thead><tr>${columns.map((c) => `<th style="${cell};color:#666;font-weight:600">${escapeHtml(c)}</th>`).join("")}</tr></thead>
+<tbody>${rows.map((r) => `<tr>${r.map((v) => `<td style="${cell}">${escapeHtml(v)}</td>`).join("")}</tr>`).join("")}</tbody>
+</table>`
+}
+
+function tableText({ title, columns, rows }: ItemTable) {
+  return [title, ...rows.map((r) => `- ${r.map((v, i) => (i === 0 ? v : `${columns[i]}: ${v}`)).join(" | ")}`)]
 }
 
 function escapeHtml(value: string) {
@@ -46,7 +67,7 @@ function formatDay(value: string | null | undefined) {
   return new Date(`${value}T12:00:00Z`).toLocaleDateString("en-US", { dateStyle: "medium", timeZone: "UTC" })
 }
 
-async function send({ subject, heading, details, path }: Notification) {
+async function send({ subject, heading, details, path, table }: Notification) {
   const apiKey = process.env.RESEND_API_KEY
   const domain = process.env.RESEND_EMAIL_DOMAIN
   if (!apiKey || !domain) {
@@ -66,10 +87,17 @@ async function send({ subject, heading, details, path }: Notification) {
         `<tr><td style="color:#666;padding-right:16px;vertical-align:top">${escapeHtml(label)}</td><td>${escapeHtml(String(value))}</td></tr>`,
     )
     .join("")}</table>
+${table && table.rows.length > 0 ? tableHtml(table) : ""}
 ${url ? `<p style="margin-top:20px"><a href="${escapeHtml(url)}">View in admin</a></p>` : ""}
 </body></html>`
 
-  const text = [heading, "", ...rows.map(([label, value]) => `${label}: ${value}`), ...(url ? ["", url] : [])].join("\n")
+  const text = [
+    heading,
+    "",
+    ...rows.map(([label, value]) => `${label}: ${value}`),
+    ...(table && table.rows.length > 0 ? ["", ...tableText(table)] : []),
+    ...(url ? ["", url] : []),
+  ].join("\n")
 
   try {
     const resend = new Resend(apiKey)
@@ -124,9 +152,49 @@ interface OrderSummary {
 }
 
 interface OrderLineSummary {
+  product_name: string | null
+  container_size: string | null
+  vendor: string | null
+  ordered_unit: "case" | "each" | null
+  units_per_case: number | null
   ordered_qty: number | null
   received_qty: number | null
   not_received_reason: string | null
+  not_received_note: string | null
+}
+
+function qtyLabel(qty: number, unit: "case" | "each") {
+  const n = Number.isInteger(qty) ? String(qty) : qty.toFixed(2).replace(/\.?0+$/, "")
+  if (unit === "case") return `${n} ${qty === 1 ? "case" : "cases"}`
+  return `${n} each`
+}
+
+function shortItemRows(lines: OrderLineSummary[]) {
+  return lines
+    .filter((l) => l.received_qty === null || l.received_qty < orderedEach(l))
+    .sort(
+      (a, b) =>
+        (a.vendor ?? "").localeCompare(b.vendor ?? "") || (a.product_name ?? "").localeCompare(b.product_name ?? ""),
+    )
+    .map((l) => {
+      const unit = l.ordered_unit ?? "each"
+      const upc = Math.max(l.units_per_case ?? 1, 1)
+      const received =
+        l.received_qty === null ? "Not entered" : qtyLabel(unit === "case" ? l.received_qty / upc : l.received_qty, unit)
+      const item = [l.product_name ?? "Unnamed item", l.container_size].filter(Boolean).join(", ")
+      return [
+        item,
+        l.vendor ?? "No vendor",
+        qtyLabel(l.ordered_qty ?? 0, unit),
+        received,
+        notReceivedLabel(l.not_received_reason, l.not_received_note) || "No reason given",
+      ]
+    })
+}
+
+function orderedEach(l: OrderLineSummary) {
+  const qty = l.ordered_qty ?? 0
+  return (l.ordered_unit ?? "each") === "case" ? qty * Math.max(l.units_per_case ?? 1, 1) : qty
 }
 
 async function loadOrder(supabase: SupabaseClient, poId: string) {
@@ -138,7 +206,12 @@ async function loadOrder(supabase: SupabaseClient, poId: string) {
       )
       .eq("id", poId)
       .maybeSingle(),
-    supabase.from("purchase_order_lines").select("ordered_qty, received_qty, not_received_reason").eq("purchase_order_id", poId),
+    supabase
+      .from("purchase_order_lines")
+      .select(
+        "product_name, container_size, vendor, ordered_unit, units_per_case, ordered_qty, received_qty, not_received_reason, not_received_note",
+      )
+      .eq("purchase_order_id", poId),
   ])
   if (!order) return null
   const ordered = ((lines ?? []) as OrderLineSummary[]).filter((l) => (l.ordered_qty ?? 0) > 0)
@@ -170,9 +243,15 @@ export async function notifyOrderClosed(supabase: SupabaseClient, poId: string) 
   if (!loaded) return
   const { order, ordered } = loaded
   const location = order.locations?.name ?? "Unknown location"
-  const short = ordered.filter((l) => l.received_qty === null || l.received_qty < (l.ordered_qty ?? 0)).length
+  const shortRows = shortItemRows(ordered)
+  const short = shortRows.length
 
   await send({
+    table: {
+      title: "Items not received in full",
+      columns: ["Item", "Vendor", "Ordered", "Received", "Reason"],
+      rows: shortRows,
+    },
     subject: `Order #${order.order_number} closed: ${location}`,
     heading: `Order #${order.order_number} was closed`,
     details: [
