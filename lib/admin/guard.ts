@@ -3,6 +3,7 @@ import { redirect } from "next/navigation"
 import type { SupabaseClient } from "@supabase/supabase-js"
 import { createSessionClient } from "@/lib/supabase/session"
 import { hasAny, type Permission } from "@/lib/admin/permissions"
+import { hasWorkspaceGoogleIdentity } from "@/lib/admin/sso"
 
 export interface AdminSession {
   userId: string
@@ -36,6 +37,14 @@ const loadSession = cache(async (): Promise<AdminSession | "signed_out" | "not_s
     data: { user },
   } = await supabase.auth.getUser()
   if (!user) return "signed_out"
+  if (!hasWorkspaceGoogleIdentity(user)) return "not_staff"
+
+  // Older accounts may still have a password in Supabase Auth. Only accept
+  // sessions that were started through Google (OAuth), so a password sign-in
+  // made directly against the Auth API can't reach the admin portal.
+  const { data: claimsData } = await supabase.auth.getClaims()
+  const amr = (claimsData?.claims as { amr?: { method?: string }[] } | undefined)?.amr ?? []
+  if (!amr.some((entry) => entry.method === "oauth")) return "not_staff"
 
   const { data } = await supabase.rpc("my_staff_profile")
   const profile = data as StaffProfileRow | null

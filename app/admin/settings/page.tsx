@@ -1,7 +1,6 @@
 import type { Metadata } from "next"
 import { requireAdmin } from "@/lib/admin/guard"
 import { AdminShell } from "@/components/admin/admin-shell"
-import { PasswordForm } from "@/components/admin/password-form"
 
 export const metadata: Metadata = {
   title: "Settings",
@@ -23,13 +22,13 @@ export default async function SettingsPage() {
         <section className="flex flex-col gap-4 rounded-lg border border-border bg-card p-6">
           <div className="flex flex-col gap-1">
             <h2 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-              Password
+              Sign-in
             </h2>
             <p className="text-sm text-muted-foreground leading-relaxed">
-              Update the password you use to sign in to the admin portal.
+              You sign in with your Google Workspace account. Manage your password and two-step verification
+              in your Google account.
             </p>
           </div>
-          <PasswordForm />
         </section>
       </div>
     </AdminShell>
