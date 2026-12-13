@@ -142,10 +142,6 @@ function displayValue(each: number | null, unit: OrderUnit, unitsPerCase: number
   return Number.isInteger(v) ? String(v) : String(each)
 }
 
-function suggestedIn(line: OrderLine, unit: OrderUnit): number {
-  return unit === "case" ? line.suggested_cases : line.suggested_qty
-}
-
 export function OrderSheet({
   order,
   lines: initialLines,
@@ -670,7 +666,6 @@ function OrderLineRow({
   const allowed = allowedOrderUnits(line.order_unit, line.units_per_case)
   const unitWord = unit === "case" && line.units_per_case > 1 ? "cases" : "each"
   const parsed = parseQty(value)
-  const suggested = suggestedIn(line, unit)
 
   return (
     <li className={cn("flex flex-col gap-3 p-3 lg:flex-row lg:items-center lg:gap-6", skipped && "opacity-60")}>
@@ -680,30 +675,14 @@ function OrderLineRow({
           {line.is_added_manually ? <span className="ml-2 text-xs font-normal text-muted-foreground">Added</span> : null}
         </label>
         <dl className="mt-1 flex flex-col text-sm leading-relaxed text-muted-foreground">
-          <ProductDetail label="Brand" value={line.brand} />
           <ProductDetail label="Container" value={line.container_size} />
           <ProductDetail
             label="Case size"
             value={line.units_per_case > 1 ? `${line.units_per_case} per case` : "Single unit"}
           />
-          <ProductDetail
-            label="Order by"
-            value={allowed.length === 2 ? "Case or each" : allowed[0] === "case" ? "Case only" : "Each only"}
-          />
           <ProductDetail label="Item #" value={<span className="font-mono text-xs">{line.sku}</span>} />
         </dl>
       </div>
-
-      <dl className="grid grid-cols-4 gap-3 text-sm lg:w-80">
-        <Stat label="Par" value={line.par_level} />
-        <Stat label="On hand" value={line.on_hand} />
-        <Stat label="On order" value={line.on_order} />
-        <Stat
-          label="Suggested"
-          value={suggested > 0 ? `${suggested} ${unit === "case" && line.units_per_case > 1 ? "cs" : "ea"}` : "—"}
-          hint={line.suggested_qty > 0 && unit === "case" ? `need ${line.suggested_qty}` : undefined}
-        />
-      </dl>
 
       <div className="flex items-center gap-3 lg:w-72 lg:justify-end">
         {mode !== "open" ? (
@@ -900,16 +879,6 @@ function OrderLineRow({
         ) : null}
       </div>
     </li>
-  )
-}
-
-function Stat({ label, value, hint }: { label: string; value: React.ReactNode; hint?: string }) {
-  return (
-    <div>
-      <dt className="text-xs text-muted-foreground">{label}</dt>
-      <dd className="font-medium tabular-nums text-foreground">{value}</dd>
-      {hint ? <dd className="text-xs text-muted-foreground">{hint}</dd> : null}
-    </div>
   )
 }
 
