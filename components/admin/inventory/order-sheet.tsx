@@ -33,7 +33,6 @@ import {
   allowedOrderUnits,
   dateInputToIso,
   formatCountDate,
-  formatDate,
   formatDateTime,
   formatOrderQty,
   groupBy,
@@ -691,9 +690,6 @@ function OrderLineRow({
             <span className="font-medium tabular-nums text-foreground">
               {skipped ? "Not ordered" : formatOrderQty(line.ordered_qty ?? 0, line.ordered_unit, line.units_per_case)}
             </span>
-            {line.ordered_at ? (
-              <span className="block text-xs text-muted-foreground">{formatDate(line.ordered_at)}</span>
-            ) : null}
             {skipped && line.not_ordered_reason ? (
               <span className="block max-w-56 text-xs leading-relaxed text-muted-foreground">
                 {line.not_ordered_reason}
@@ -793,11 +789,6 @@ function OrderLineRow({
                 {variance > 0 ? `+${variance}` : variance} ea vs ordered
               </span>
             ) : null}
-            {mode === "ordered" && line.received_at ? (
-              <span className="text-xs text-muted-foreground">
-                Received {formatDate(line.received_at)}
-              </span>
-            ) : null}
             {mode === "ordered" && receivedShort ? (
               <div className="flex flex-col gap-1">
                 <Label htmlFor={notReceivedId} className="text-xs text-muted-foreground">
@@ -858,7 +849,6 @@ function OrderLineRow({
             <span className="font-medium tabular-nums text-foreground">
               {formatOrderQty(line.received_qty ?? 0, line.ordered_unit, line.units_per_case)}
             </span>
-            <span className="block text-xs text-muted-foreground">{formatDate(line.received_at)}</span>
             {line.not_received_reason ? (
               <span className="block max-w-56 text-xs leading-relaxed text-destructive">
                 {notReceivedLabel(line.not_received_reason, line.not_received_note)}
