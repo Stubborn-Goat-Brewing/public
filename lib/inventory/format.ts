@@ -144,6 +144,33 @@ export function todayDateInput(): string {
   return new Intl.DateTimeFormat("en-CA", { timeZone: INVENTORY_TZ }).format(new Date())
 }
 
+/** A stored ISO timestamp as a `date` input value (YYYY-MM-DD) in the inventory timezone. */
+export function isoToDateInput(iso: string | null | undefined): string {
+  if (!iso) return ""
+  const date = new Date(iso)
+  if (Number.isNaN(date.getTime())) return ""
+  return new Intl.DateTimeFormat("en-CA", { timeZone: INVENTORY_TZ }).format(date)
+}
+
+export const NOT_RECEIVED_REASONS = [
+  { value: "partial", label: "Partial order received" },
+  { value: "cancelled", label: "Cancelled" },
+  { value: "backordered", label: "Backordered" },
+  { value: "discontinued", label: "No longer available" },
+  { value: "out_of_stock", label: "Temporarily out of stock" },
+  { value: "other", label: "Other" },
+] as const
+
+export type NotReceivedReason = (typeof NOT_RECEIVED_REASONS)[number]["value"]
+
+export const NOT_RECEIVED_NOTE_MAX = 50
+
+export function notReceivedLabel(reason: string | null, note: string | null): string {
+  if (!reason) return ""
+  if (reason === "other") return note || "Other"
+  return NOT_RECEIVED_REASONS.find((r) => r.value === reason)?.label ?? reason
+}
+
 /** Converts a `datetime-local` value (browser local time) to ISO, or null when blank. */
 export function localInputToIso(value: string): string | null {
   if (!value || !value.includes("T")) return null

@@ -1,8 +1,11 @@
 "use server"
 
 import { revalidatePath } from "next/cache"
+import { after } from "next/server"
+import type { SupabaseClient } from "@supabase/supabase-js"
 import { z } from "zod"
 import { getAdminSession } from "@/lib/admin/guard"
+import { notifyCountSubmitted, notifyOrderClosed, notifyOrderSubmitted } from "@/lib/inventory/notifications"
 import { BAR_CATEGORIES, CONTAINER_SIZES, ORDER_UNIT_RULES, PRODUCT_STATUSES } from "@/lib/inventory/format"
 import { buildItemId, uniqueItemId } from "@/lib/inventory/sku"
 import { ACCOUNT_TYPES, isHttpUrl, MAX_VENDOR_CONTACTS, ORDERING_METHODS } from "@/lib/inventory/vendors"
@@ -37,6 +40,13 @@ async function callRpc(fn: string, args: Record<string, unknown>): Promise<Resul
   const { data, error } = await session.supabase.rpc(fn, args)
   if (error) return { ok: false, error: error.message }
   return { ok: true, id: typeof data === "string" ? data : undefined }
+}
+
+/** Sends the operations email after the response so a mail failure never blocks the workflow. */
+async function notifyAfter(send: (supabase: SupabaseClient, id: string) => Promise<void>, id: string) {
+  const session = await getAdminSession()
+  if (!session) return
+  after(() => send(session.supabase, id))
 }
 
 function invalid(parsed: { error: z.ZodError }): Result {
@@ -92,7 +102,10 @@ export async function submitCount(countId: unknown): Promise<Result> {
   const parsed = uuid.safeParse(countId)
   if (!parsed.success) return invalid(parsed)
   const result = await callRpc("submit_inventory_count", { p_count_id: parsed.data })
-  if (result.ok) revalidateInventory()
+  if (result.ok) {
+    revalidateInventory()
+    await notifyAfter(notifyCountSubmitted, parsed.data)
+  }
   return result
 }
 
@@ -138,6 +151,29 @@ export async function recordReceiptLine(input: unknown): Promise<Result> {
   })
 }
 
+/** Marks an ordered item as not received with a reason, or clears it when `reason` is null. */
+export async function recordLineNotReceived(input: unknown): Promise<Result> {
+  const parsed = z
+    .object({
+      lineId: uuid,
+      reason: z.enum(["partial", "cancelled", "backordered", "discontinued", "out_of_stock", "other"]).nullable(),
+      note: z.string().trim().max(50, "Reason must be 50 characters or fewer.").nullable().optional(),
+      at: isoDate,
+    })
+    .safeParse(input)
+  if (!parsed.success) return invalid(parsed)
+  const note = parsed.data.reason === "other" ? parsed.data.note || null : null
+  if (parsed.data.reason === "other" && !note) {
+    return { ok: false, error: "Enter a short reason this item was not received." }
+  }
+  return callRpc("record_line_not_received", {
+    p_line_id: parsed.data.lineId,
+    p_reason: parsed.data.reason,
+    p_note: note,
+    p_at: parsed.data.reason ? parsed.data.at : null,
+  })
+}
+
 export async function addOrderLine(poId: unknown, productId: unknown): Promise<Result> {
   const parsed = z.object({ poId: uuid, productId: uuid }).safeParse({ poId, productId })
   if (!parsed.success) return invalid(parsed)
@@ -157,16 +193,23 @@ export async function removeOrderLine(lineId: unknown): Promise<Result> {
   return result
 }
 
-async function orderTransition(fn: string, poId: unknown): Promise<Result> {
+async function orderTransition(
+  fn: string,
+  poId: unknown,
+  notify?: (supabase: SupabaseClient, id: string) => Promise<void>,
+): Promise<Result> {
   const parsed = uuid.safeParse(poId)
   if (!parsed.success) return invalid(parsed)
   const result = await callRpc(fn, { p_po_id: parsed.data })
-  if (result.ok) revalidateInventory()
+  if (result.ok) {
+    revalidateInventory()
+    if (notify) await notifyAfter(notify, parsed.data)
+  }
   return result
 }
 
 export async function completeOrdering(poId: unknown) {
-  return orderTransition("complete_purchase_order_ordering", poId)
+  return orderTransition("complete_purchase_order_ordering", poId, notifyOrderSubmitted)
 }
 
 export async function reopenOrdering(poId: unknown) {
@@ -174,7 +217,7 @@ export async function reopenOrdering(poId: unknown) {
 }
 
 export async function closeOrder(poId: unknown) {
-  return orderTransition("close_purchase_order", poId)
+  return orderTransition("close_purchase_order", poId, notifyOrderClosed)
 }
 
 export async function updateOrderNotes(poId: unknown, value: unknown): Promise<Result> {
