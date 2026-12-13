@@ -1,11 +1,11 @@
 import type React from "react"
 import Link from "next/link"
 import Image from "next/image"
-import { ExternalLink, LogOut } from "lucide-react"
+import { ExternalLink } from "lucide-react"
 import { Button } from "@/components/ui/button"
-import { signOut } from "@/app/admin/login/actions"
 import { currentPermissions } from "@/lib/admin/guard"
 import { AdminTopNav, WorkflowSubnav } from "./admin-nav-link"
+import { UserMenu } from "./user-menu"
 
 export async function AdminShell({
   email,
@@ -39,15 +39,7 @@ export async function AdminShell({
                 <ExternalLink className="ml-1.5 h-3.5 w-3.5" aria-hidden="true" />
               </Link>
             </Button>
-            <span className="hidden max-w-[16ch] truncate text-sm text-muted-foreground xl:inline">
-              {email}
-            </span>
-            <form action={signOut}>
-              <Button type="submit" variant="outline" size="sm">
-                <LogOut className="h-4 w-4 sm:mr-1.5" aria-hidden="true" />
-                <span className="hidden sm:inline">Sign out</span>
-              </Button>
-            </form>
+            <UserMenu email={email} />
           </div>
         </div>
         <WorkflowSubnav permissions={permissions} />
