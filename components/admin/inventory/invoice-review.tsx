@@ -28,6 +28,7 @@ import {
 import {
   INVOICE_LINE_TYPES,
   INVOICE_LINE_TYPE_LABEL,
+  allocatedUnitDiscount,
   costPerEach,
   formatMoney,
   pctChange,
@@ -42,6 +43,7 @@ export interface ProductOption {
   id: string
   label: string
   units_per_case: number
+  order_unit: "case" | "each" | "either"
   fromVendor: boolean
   discontinued: boolean
   vendor_item_code: string | null
@@ -56,13 +58,20 @@ export interface ReviewInvoice {
   tax: number | null
   deposits: number | null
   discounts: number | null
+  allocate_discounts: boolean
   total: number | null
   notes: string | null
   extraction_error: string | null
   purchase_order_id: string | null
 }
 
-type LastPrice = { unit: "case" | "each"; unit_price: number; cost_per_each: number; invoice_date: string }
+type LastPrice = {
+  unit: "case" | "each"
+  list_unit_price: number | null
+  unit_price: number
+  cost_per_each: number
+  invoice_date: string
+}
 
 type DraftLine = {
   key: string
@@ -71,10 +80,13 @@ type DraftLine = {
   description: string
   quantity: string
   unit: "case" | "each" | ""
+  list_unit_price: string
+  unit_discount: string
   unit_price: string
   extended_price: string
   product_id: string
   match_source: "code" | "ai" | "manual" | null
+  prefilled: boolean
 }
 
 type HeaderKey = "subtotal" | "tax" | "deposits" | "discounts" | "total"
@@ -82,7 +94,7 @@ const HEADER_MONEY: { key: HeaderKey; label: string }[] = [
   { key: "subtotal", label: "Subtotal" },
   { key: "tax", label: "Tax" },
   { key: "deposits", label: "Deposits" },
-  { key: "discounts", label: "Discounts" },
+  { key: "discounts", label: "Invoice discount" },
   { key: "total", label: "Total" },
 ]
 
@@ -92,6 +104,37 @@ const toNum = (s: string): number | null => {
   if (cleaned === "") return null
   const n = Number(cleaned)
   return Number.isFinite(n) ? n : Number.NaN
+}
+
+const valid = (n: number | null): n is number => n !== null && !Number.isNaN(n)
+const fmtPrice = (n: number) => String(Math.round(n * 10000) / 10000)
+
+function autoTotal(line: DraftLine): number | null {
+  const qty = toNum(line.quantity)
+  const price = toNum(line.unit_price)
+  return valid(qty) && valid(price) ? Math.round(qty * price * 100) / 100 : null
+}
+
+/**
+ * Applies a patch and keeps derived fields in step: net price follows list
+ * price minus discount, and the line total follows qty × net price unless the
+ * reviewer typed a different total.
+ */
+function withPricing(line: DraftLine, patch: Partial<DraftLine>): DraftLine {
+  const next = { ...line, ...patch }
+  if ("list_unit_price" in patch || "unit_discount" in patch) {
+    const list = toNum(next.list_unit_price)
+    const discount = toNum(next.unit_discount)
+    if (valid(list)) next.unit_price = fmtPrice(list - (valid(discount) ? discount : 0))
+  }
+  if (!("extended_price" in patch)) {
+    const previousAuto = autoTotal(line)
+    const typed = toNum(line.extended_price)
+    const followsAuto = line.extended_price.trim() === "" || (valid(typed) && previousAuto !== null && Math.abs(previousAuto - typed) < 0.005)
+    const auto = autoTotal(next)
+    if (followsAuto && auto !== null) next.extended_price = auto.toFixed(2)
+  }
+  return next
 }
 
 const SELECT_CLASS =
@@ -105,10 +148,13 @@ function toDraft(line: InvoiceLine, index: number): DraftLine {
     description: line.description,
     quantity: str(line.quantity),
     unit: line.unit ?? "",
+    list_unit_price: str(line.list_unit_price),
+    unit_discount: str(line.unit_discount),
     unit_price: str(line.unit_price),
     extended_price: str(line.extended_price),
     product_id: line.product_id ?? "",
     match_source: line.match_source,
+    prefilled: false,
   }
 }
 
@@ -141,6 +187,7 @@ export function InvoiceReview({
     notes: invoice.notes ?? "",
     ...Object.fromEntries(HEADER_MONEY.map(({ key }) => [key, str(invoice[key])])),
   } as Record<"invoice_number" | "invoice_date" | "notes" | HeaderKey, string>)
+  const [allocate, setAllocate] = useState(invoice.allocate_discounts)
   const [draft, setDraft] = useState<DraftLine[]>(() => lines.map(toDraft))
   const [dirty, setDirty] = useState(false)
 
@@ -149,7 +196,53 @@ export function InvoiceReview({
   const otherProducts = products.filter((p) => !p.fromVendor)
 
   function updateLine(key: string, patch: Partial<DraftLine>) {
-    setDraft((prev) => prev.map((l) => (l.key === key ? { ...l, ...patch } : l)))
+    setDraft((prev) => prev.map((l) => (l.key === key ? withPricing(l, patch) : l)))
+    setDirty(true)
+  }
+
+  /** Choosing a product fills any blank fields from the catalog and the last approved price. */
+  function selectProduct(key: string, productId: string) {
+    setDraft((prev) =>
+      prev.map((l) => {
+        if (l.key !== key) return l
+        const patch: Partial<DraftLine> = { product_id: productId, match_source: productId ? "manual" : null }
+        const product = productId ? productById.get(productId) : undefined
+        if (!product) return withPricing(l, patch)
+
+        const last = lastPrice[product.id]
+        const unit: "case" | "each" =
+          l.unit || (product.order_unit === "either" ? (last?.unit ?? "case") : product.order_unit)
+        let filled = false
+        if (!l.description.trim()) {
+          patch.description = product.label
+          filled = true
+        }
+        if (!l.vendor_item_code.trim() && product.vendor_item_code) {
+          patch.vendor_item_code = product.vendor_item_code
+          filled = true
+        }
+        if (!l.unit) {
+          patch.unit = unit
+          filled = true
+        }
+        if (!l.unit_price.trim() && !l.list_unit_price.trim() && last) {
+          const lastList = last.list_unit_price ?? last.unit_price
+          const upc = Math.max(product.units_per_case, 1)
+          const price = last.unit === unit ? lastList : unit === "case" ? lastList * upc : lastList / upc
+          patch.unit_price = fmtPrice(price)
+          if (last.list_unit_price !== null) patch.list_unit_price = fmtPrice(price)
+          filled = true
+        }
+        const receivedEach = received[product.id]?.received_qty
+        if (!l.quantity.trim() && receivedEach) {
+          const upc = Math.max(product.units_per_case, 1)
+          if (unit === "each") patch.quantity = String(receivedEach)
+          else if (receivedEach % upc === 0) patch.quantity = String(receivedEach / upc)
+          if (patch.quantity) filled = true
+        }
+        return { ...withPricing(l, patch), prefilled: filled }
+      }),
+    )
     setDirty(true)
   }
 
@@ -162,21 +255,37 @@ export function InvoiceReview({
         vendor_item_code: "",
         description: "",
         quantity: "",
-        unit: "case",
+        unit: "",
+        list_unit_price: "",
+        unit_discount: "",
         unit_price: "",
         extended_price: "",
         product_id: "",
         match_source: null,
+        prefilled: false,
       },
     ])
     setDirty(true)
   }
 
-  const linesTotal = draft.reduce((sum, l) => sum + (toNum(l.extended_price) || 0), 0)
+  const lineTotalOf = (l: DraftLine) => {
+    const typed = toNum(l.extended_price)
+    return valid(typed) ? typed : autoTotal(l)
+  }
+  const linesTotal = draft.reduce((sum, l) => sum + (lineTotalOf(l) ?? 0), 0)
   const hasDepositLines = draft.some((l) => l.line_type === "deposit")
   const tax = toNum(header.tax) || 0
   const deposits = hasDepositLines ? 0 : toNum(header.deposits) || 0
-  const expectedTotal = linesTotal + tax + deposits
+  const invoiceDiscount = Math.max(toNum(header.discounts) || 0, 0)
+  const productBase = draft
+    .filter((l) => l.line_type === "product")
+    .reduce((sum, l) => sum + Math.max(lineTotalOf(l) ?? 0, 0), 0)
+  const lineDiscountTotal = draft.reduce((sum, l) => {
+    const qty = toNum(l.quantity)
+    const discount = toNum(l.unit_discount)
+    return sum + (valid(qty) && valid(discount) ? qty * discount : 0)
+  }, 0)
+  const expectedTotal = linesTotal + tax + deposits - invoiceDiscount
   const total = toNum(header.total)
   const totalDiff = total === null || Number.isNaN(total) ? null : total - expectedTotal
   const unmatched = draft.filter((l) => l.line_type === "product" && !l.product_id).length
@@ -188,6 +297,8 @@ export function InvoiceReview({
       description: l.description.trim(),
       quantity: toNum(l.quantity),
       unit: l.unit || null,
+      list_unit_price: toNum(l.list_unit_price),
+      unit_discount: toNum(l.unit_discount),
       unit_price: toNum(l.unit_price),
       extended_price: toNum(l.extended_price),
       product_id: l.line_type === "product" ? l.product_id || null : null,
@@ -195,8 +306,9 @@ export function InvoiceReview({
     }))
     const headerMoney = Object.fromEntries(HEADER_MONEY.map(({ key }) => [key, toNum(header[key])]))
     const bad =
-      parsedLines.some((l) => [l.quantity, l.unit_price, l.extended_price].some((v) => Number.isNaN(v))) ||
-      Object.values(headerMoney).some((v) => Number.isNaN(v))
+      parsedLines.some((l) =>
+        [l.quantity, l.list_unit_price, l.unit_discount, l.unit_price, l.extended_price].some((v) => Number.isNaN(v)),
+      ) || Object.values(headerMoney).some((v) => Number.isNaN(v))
     if (bad) return null
     return {
       invoiceId: invoice.id,
@@ -205,6 +317,7 @@ export function InvoiceReview({
         invoice_date: header.invoice_date || null,
         notes: header.notes.trim() || null,
         ...headerMoney,
+        allocate_discounts: allocate,
       },
       lines: parsedLines,
     }
@@ -355,14 +468,43 @@ export function InvoiceReview({
               </Field>
             ))}
           </div>
+          {invoiceDiscount > 0 ? (
+            <label className="flex items-start gap-2.5 rounded-md border border-border px-3 py-2 text-sm">
+              <input
+                type="checkbox"
+                className="mt-0.5 h-4 w-4 shrink-0 accent-primary"
+                checked={allocate}
+                disabled={!editable || busy}
+                onChange={(e) => {
+                  setAllocate(e.target.checked)
+                  setDirty(true)
+                }}
+              />
+              <span className="flex flex-col gap-0.5">
+                <span className="text-foreground">Spread the invoice discount across product costs</span>
+                <span className="text-xs leading-relaxed text-muted-foreground">
+                  {allocate
+                    ? `${formatMoney(invoiceDiscount)} is split across product lines by their share of the total, so price history shows what you actually paid.`
+                    : "The discount stays on the invoice only. Price history uses each line's price."}
+                </span>
+              </span>
+            </label>
+          ) : null}
           <div className="flex flex-col gap-1 rounded-md bg-muted px-3 py-2 text-sm">
             <div className="flex justify-between gap-4">
               <span className="text-muted-foreground">Lines add up to</span>
               <span className="tabular-nums text-foreground">{formatMoney(linesTotal)}</span>
             </div>
+            {lineDiscountTotal > 0 ? (
+              <div className="flex justify-between gap-4">
+                <span className="text-muted-foreground">Line discounts already taken</span>
+                <span className="tabular-nums text-foreground">{formatMoney(lineDiscountTotal)}</span>
+              </div>
+            ) : null}
             <div className="flex justify-between gap-4">
               <span className="text-muted-foreground">
                 Lines + tax{deposits ? " + deposits" : ""}
+                {invoiceDiscount ? " − invoice discount" : ""}
               </span>
               <span className="tabular-nums text-foreground">{formatMoney(expectedTotal)}</span>
             </div>
@@ -425,7 +567,12 @@ export function InvoiceReview({
                 const price = toNum(line.unit_price)
                 const ext = toNum(line.extended_price)
                 const unit = line.unit || null
-                const each = product ? costPerEach(unit, price, product.units_per_case) : null
+                const allocated =
+                  allocate && line.line_type === "product"
+                    ? allocatedUnitDiscount(invoiceDiscount, lineTotalOf(line), qty, productBase)
+                    : 0
+                const netPrice = valid(price) ? price - allocated : null
+                const each = product ? costPerEach(unit, netPrice, product.units_per_case) : null
                 const previous = product ? lastPrice[product.id] : undefined
                 const change = previous ? pctChange(previous.cost_per_each, each) : null
                 const mathOff =
@@ -495,7 +642,7 @@ export function InvoiceReview({
                       ) : null}
                     </div>
 
-                    <div className="grid grid-cols-2 gap-2 pl-8 sm:grid-cols-5">
+                    <div className="grid grid-cols-2 gap-2 pl-8 sm:grid-cols-4">
                       <Field label="Item #" id={`${id}-code`} small>
                         <Input
                           id={`${id}-code`}
@@ -528,7 +675,29 @@ export function InvoiceReview({
                           <option value="each">Each</option>
                         </select>
                       </Field>
-                      <Field label="Unit price" id={`${id}-price`} small>
+                      <Field label="List price" id={`${id}-list`} small>
+                        <Input
+                          id={`${id}-list`}
+                          inputMode="decimal"
+                          className="tabular-nums"
+                          placeholder="Optional"
+                          value={line.list_unit_price}
+                          disabled={!editable || busy}
+                          onChange={(e) => updateLine(line.key, { list_unit_price: e.target.value })}
+                        />
+                      </Field>
+                      <Field label="Discount / unit" id={`${id}-disc`} small>
+                        <Input
+                          id={`${id}-disc`}
+                          inputMode="decimal"
+                          className="tabular-nums"
+                          placeholder="0.00"
+                          value={line.unit_discount}
+                          disabled={!editable || busy}
+                          onChange={(e) => updateLine(line.key, { unit_discount: e.target.value })}
+                        />
+                      </Field>
+                      <Field label="Net unit price" id={`${id}-price`} small>
                         <Input
                           id={`${id}-price`}
                           inputMode="decimal"
@@ -568,9 +737,7 @@ export function InvoiceReview({
                             className={SELECT_CLASS}
                             value={line.product_id}
                             disabled={!editable || busy}
-                            onChange={(e) =>
-                              updateLine(line.key, { product_id: e.target.value, match_source: e.target.value ? "manual" : null })
-                            }
+                            onChange={(e) => selectProduct(line.key, e.target.value)}
                           >
                             <option value="">Choose a product…</option>
                             <optgroup label="From this vendor">
@@ -595,9 +762,17 @@ export function InvoiceReview({
 
                         {product ? (
                           <ul className="flex flex-wrap gap-x-4 gap-y-1 text-xs leading-relaxed">
+                            {line.prefilled ? (
+                              <li className="text-primary">Filled in from the product. Check it against the invoice.</li>
+                            ) : null}
                             <li className="text-muted-foreground">
                               {each !== null ? `${formatMoney(each, 4)} per unit · ${product.units_per_case}/case` : "Set unit and price"}
                             </li>
+                            {allocated > 0 ? (
+                              <li className="text-muted-foreground">
+                                {`Includes ${formatMoney(allocated, 4)}/${unit ?? "unit"} of the invoice discount`}
+                              </li>
+                            ) : null}
                             {previous ? (
                               <li
                                 className={cn(

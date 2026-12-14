@@ -13,7 +13,9 @@ const extractionSchema = z.object({
   subtotal: money.describe("Subtotal before tax, deposits, and fees, if printed."),
   tax: money,
   deposits: money.describe("Total keg/case/bottle deposits charged, if printed separately."),
-  discounts: money.describe("Total discounts as a positive number, if printed."),
+  discounts: money.describe(
+    "Invoice-level discounts only (e.g. a whole-invoice promo or prompt-pay discount), as a positive number. Do not include discounts already taken on individual lines.",
+  ),
   total: money.describe("Amount due / invoice total."),
   lines: z.array(
     z.object({
@@ -27,6 +29,14 @@ const extractionSchema = z.object({
         .enum(["case", "each"])
         .nullable()
         .describe("case if the quantity and price are per case; each if per single bottle, can, or keg."),
+      list_unit_price: z
+        .number()
+        .nullable()
+        .describe("Price per unit before any line discount, if the invoice shows one. Null if only a single price is shown."),
+      unit_discount: z
+        .number()
+        .nullable()
+        .describe("Discount per unit taken on this line, as a positive number. Convert a line discount total to per-unit by dividing by quantity."),
       unit_price: z.number().nullable().describe("Net price per unit after any line discount, before deposits."),
       extended_price: z.number().nullable().describe("Line total as printed."),
       product_ref: z
@@ -206,7 +216,11 @@ export async function processInvoice(supabase: SupabaseClient, invoiceId: string
       description: line.description.trim().slice(0, 300) || "(no description)",
       quantity: line.quantity,
       unit: line.unit,
-      unit_price: line.unit_price,
+      list_unit_price: line.list_unit_price,
+      unit_discount: line.unit_discount !== null && line.unit_discount > 0 ? line.unit_discount : null,
+      unit_price:
+        line.unit_price ??
+        (line.list_unit_price !== null ? line.list_unit_price - (line.unit_discount ?? 0) : null),
       extended_price: line.extended_price,
       product_id: productId,
       purchase_order_line_id: productId ? (orderLineByProduct.get(productId) ?? null) : null,
@@ -235,7 +249,7 @@ export async function processInvoice(supabase: SupabaseClient, invoiceId: string
       subtotal: extraction.subtotal,
       tax: extraction.tax,
       deposits: extraction.deposits,
-      discounts: extraction.discounts,
+      discounts: extraction.discounts === null ? null : Math.abs(extraction.discounts),
       total: extraction.total,
       extraction,
       extraction_model: INVOICE_MODEL,

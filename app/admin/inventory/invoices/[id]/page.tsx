@@ -24,7 +24,7 @@ export default async function InvoicePage({ params }: { params: Promise<{ id: st
   const { data: invoice } = await supabase
     .from("invoices")
     .select(
-      "id, status, vendor_id, purchase_order_id, invoice_number, invoice_date, subtotal, tax, deposits, discounts, total, file_path, file_name, notes, extraction_error, extraction_model, extracted_at, uploaded_by_email, created_at, approved_at, approved_by_email, updated_at, vendors(name), purchase_orders(order_number)",
+      "id, status, vendor_id, purchase_order_id, invoice_number, invoice_date, subtotal, tax, deposits, discounts, allocate_discounts, total, file_path, file_name, notes, extraction_error, extraction_model, extracted_at, uploaded_by_email, created_at, approved_at, approved_by_email, updated_at, vendors(name), purchase_orders(order_number)",
     )
     .eq("id", id)
     .maybeSingle()
@@ -35,19 +35,19 @@ export default async function InvoicePage({ params }: { params: Promise<{ id: st
       supabase
         .from("invoice_lines")
         .select(
-          "id, line_no, line_type, vendor_item_code, description, quantity, unit, unit_price, extended_price, product_id, purchase_order_line_id, match_source",
+          "id, line_no, line_type, vendor_item_code, description, quantity, unit, list_unit_price, unit_discount, unit_price, extended_price, product_id, purchase_order_line_id, match_source",
         )
         .eq("invoice_id", id)
         .order("line_no"),
       supabase.from("vendor_products").select("product_id, vendor_item_code").eq("vendor_id", invoice.vendor_id),
       supabase
         .from("bar_products")
-        .select("id, brand, name, container_size, units_per_case, vendor_id, status")
+        .select("id, brand, name, container_size, units_per_case, order_unit, vendor_id, status")
         .order("brand")
         .order("name"),
       supabase
         .from("product_price_history")
-        .select("product_id, unit, unit_price, cost_per_each, invoice_date, invoice_id")
+        .select("product_id, unit, list_unit_price, unit_price, cost_per_each, invoice_date, invoice_id")
         .eq("vendor_id", invoice.vendor_id)
         .neq("invoice_id", id)
         .order("invoice_date", { ascending: false })
@@ -62,11 +62,15 @@ export default async function InvoicePage({ params }: { params: Promise<{ id: st
     ])
 
   const codeByProduct = new Map((vendorItems ?? []).map((v) => [v.product_id as string, v.vendor_item_code as string | null]))
-  const lastPrice: Record<string, { unit: "case" | "each"; unit_price: number; cost_per_each: number; invoice_date: string }> = {}
+  const lastPrice: Record<
+    string,
+    { unit: "case" | "each"; list_unit_price: number | null; unit_price: number; cost_per_each: number; invoice_date: string }
+  > = {}
   for (const h of history ?? []) {
     if (lastPrice[h.product_id]) continue
     lastPrice[h.product_id] = {
       unit: h.unit,
+      list_unit_price: num(h.list_unit_price),
       unit_price: num(h.unit_price) ?? 0,
       cost_per_each: num(h.cost_per_each) ?? 0,
       invoice_date: h.invoice_date,
@@ -76,6 +80,7 @@ export default async function InvoicePage({ params }: { params: Promise<{ id: st
     id: p.id,
     label: `${p.brand} ${p.name} (${p.container_size})`,
     units_per_case: p.units_per_case,
+    order_unit: p.order_unit as ProductOption["order_unit"],
     fromVendor: p.vendor_id === invoice.vendor_id || codeByProduct.has(p.id),
     discontinued: p.status !== "carry",
     vendor_item_code: codeByProduct.get(p.id) ?? null,
@@ -99,6 +104,7 @@ export default async function InvoicePage({ params }: { params: Promise<{ id: st
     tax: num(invoice.tax),
     deposits: num(invoice.deposits),
     discounts: num(invoice.discounts),
+    allocate_discounts: invoice.allocate_discounts ?? true,
     total: num(invoice.total),
     notes: invoice.notes,
     extraction_error: invoice.extraction_error,
@@ -107,6 +113,8 @@ export default async function InvoicePage({ params }: { params: Promise<{ id: st
   const reviewLines: InvoiceLine[] = (lines ?? []).map((l) => ({
     ...l,
     quantity: num(l.quantity),
+    list_unit_price: num(l.list_unit_price),
+    unit_discount: num(l.unit_discount),
     unit_price: num(l.unit_price),
     extended_price: num(l.extended_price),
   })) as InvoiceLine[]

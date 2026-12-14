@@ -71,22 +71,35 @@ export async function startInvoiceUpload(input: unknown): Promise<UploadResult> 
 
 // --- Review ----------------------------------------------------------------
 
-const lineSchema = z.object({
-  line_type: z.enum(INVOICE_LINE_TYPES),
-  vendor_item_code: z
-    .string()
-    .trim()
-    .max(60)
-    .nullable()
-    .transform((v) => v || null),
-  description: z.string().trim().min(1, "Every line needs a description.").max(300),
-  quantity: z.number().min(-100_000).max(100_000).nullable(),
-  unit: z.enum(["case", "each"]).nullable(),
-  unit_price: z.number().min(-100_000).max(100_000).nullable(),
-  extended_price: money,
-  product_id: uuid.nullable(),
-  match_source: z.enum(["code", "ai", "manual"]).nullable(),
-})
+const lineSchema = z
+  .object({
+    line_type: z.enum(INVOICE_LINE_TYPES),
+    vendor_item_code: z
+      .string()
+      .trim()
+      .max(60)
+      .nullable()
+      .transform((v) => v || null),
+    description: z.string().trim().min(1, "Every line needs a description.").max(300),
+    quantity: z.number().min(-100_000).max(100_000).nullable(),
+    unit: z.enum(["case", "each"]).nullable(),
+    list_unit_price: z.number().min(-100_000).max(100_000).nullable(),
+    unit_discount: z.number().min(0, "Enter line discounts as a positive amount.").max(100_000).nullable(),
+    unit_price: z.number().min(-100_000).max(100_000).nullable(),
+    extended_price: money,
+    product_id: uuid.nullable(),
+    match_source: z.enum(["code", "ai", "manual"]).nullable(),
+  })
+  .transform((l) => {
+    const discount = l.unit_discount && l.unit_discount > 0 ? l.unit_discount : null
+    const unitPrice =
+      l.unit_price ?? (l.list_unit_price !== null ? Math.round((l.list_unit_price - (discount ?? 0)) * 10000) / 10000 : null)
+    return { ...l, unit_discount: discount, unit_price: unitPrice }
+  })
+  .refine(
+    (l) => l.list_unit_price === null || l.unit_discount === null || l.unit_discount <= Math.abs(l.list_unit_price),
+    { message: "A line discount can't be larger than its list price." },
+  )
 
 const reviewSchema = z.object({
   invoiceId: uuid,
@@ -104,7 +117,8 @@ const reviewSchema = z.object({
     subtotal: money,
     tax: money,
     deposits: money,
-    discounts: money,
+    discounts: z.number().min(0, "Enter the invoice discount as a positive amount.").max(1_000_000).nullable(),
+    allocate_discounts: z.boolean(),
     total: money,
     notes: z
       .string()

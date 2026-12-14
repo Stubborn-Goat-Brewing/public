@@ -30,6 +30,8 @@ export interface InvoiceLine {
   description: string
   quantity: number | null
   unit: "case" | "each" | null
+  list_unit_price: number | null
+  unit_discount: number | null
   unit_price: number | null
   extended_price: number | null
   product_id: string | null
@@ -51,6 +53,21 @@ export function formatMoney(value: number | null | undefined, digits = 2): strin
 export function costPerEach(unit: "case" | "each" | null, unitPrice: number | null, unitsPerCase: number): number | null {
   if (unitPrice === null || unit === null) return null
   return unit === "case" ? unitPrice / Math.max(unitsPerCase, 1) : unitPrice
+}
+
+/**
+ * Share of an invoice-level discount that lands on one unit of a line, split by
+ * each line's share of the product total. Mirrors approve_invoice in Postgres.
+ */
+export function allocatedUnitDiscount(
+  invoiceDiscount: number,
+  lineTotal: number | null,
+  quantity: number | null,
+  productBase: number,
+): number {
+  if (invoiceDiscount <= 0 || productBase <= 0 || !quantity || quantity <= 0) return 0
+  const amount = Math.max(lineTotal ?? 0, 0)
+  return Math.round(((invoiceDiscount * amount) / productBase / quantity) * 10000) / 10000
 }
 
 /** Percent change from previous to current, or null when either side is missing. */
