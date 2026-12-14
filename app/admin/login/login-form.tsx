@@ -72,10 +72,8 @@ export function LoginForm() {
         <Button type="button" variant="outline" className="w-full" onClick={handleGoogle} disabled={isPending}>
           {isPending ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" /> : <GoogleMark />}
           Sign in with Google
-        </Button>
-        <p className="text-center text-xs leading-relaxed text-muted-foreground">
-          Use your @stubborngoatbrewing.com Workspace account.
-        </p>
+  </Button>
+
 
         {inFrame && (
           <p role="status" className="text-sm leading-relaxed text-muted-foreground">

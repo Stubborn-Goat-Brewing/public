@@ -20,7 +20,8 @@ export async function GET(request: NextRequest) {
   if (!code) return toLogin(request, "sso_failed")
 
   const cookieStore = await cookies()
-  const next = safeNext(cookieStore.get(NEXT_COOKIE)?.value)
+  const requested = safeNext(cookieStore.get(NEXT_COOKIE)?.value)
+  const next = requested === "/admin" || requested.startsWith("/admin/") ? requested : "/admin"
   cookieStore.delete(NEXT_COOKIE)
 
   const supabase = await createSessionClient()
