@@ -9,6 +9,7 @@ import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Textarea } from "@/components/ui/textarea"
+import { MoneyInput } from "@/components/admin/inventory/money-input"
 import {
   AlertDialog,
   AlertDialogAction,
@@ -460,14 +461,12 @@ export function InvoiceReview({
           <div className="grid grid-cols-2 gap-3 sm:grid-cols-5">
             {HEADER_MONEY.map(({ key, label }) => (
               <Field key={key} label={label} id={`inv-${key}`}>
-                <Input
+                <MoneyInput
                   id={`inv-${key}`}
-                  inputMode="decimal"
-                  className="tabular-nums"
                   value={header[key]}
                   disabled={!editable || busy}
-                  onChange={(e) => {
-                    setHeader({ ...header, [key]: e.target.value })
+                  onValueChange={(value) => {
+                    setHeader((prev) => ({ ...prev, [key]: value }))
                     setDirty(true)
                   }}
                 />
@@ -682,45 +681,40 @@ export function InvoiceReview({
                         </select>
                       </Field>
                       <Field label="List price" id={`${id}-list`} small>
-                        <Input
+                        <MoneyInput
                           id={`${id}-list`}
-                          inputMode="decimal"
-                          className="tabular-nums"
+                          maxDecimals={4}
                           placeholder="Optional"
                           value={line.list_unit_price}
                           disabled={!editable || busy}
-                          onChange={(e) => updateLine(line.key, { list_unit_price: e.target.value })}
+                          onValueChange={(value) => updateLine(line.key, { list_unit_price: value })}
                         />
                       </Field>
                       <Field label="Discount / unit" id={`${id}-disc`} small>
-                        <Input
+                        <MoneyInput
                           id={`${id}-disc`}
-                          inputMode="decimal"
-                          className="tabular-nums"
+                          maxDecimals={4}
                           placeholder="0.00"
                           value={line.unit_discount}
                           disabled={!editable || busy}
-                          onChange={(e) => updateLine(line.key, { unit_discount: e.target.value })}
+                          onValueChange={(value) => updateLine(line.key, { unit_discount: value })}
                         />
                       </Field>
                       <Field label="Net unit price" id={`${id}-price`} small>
-                        <Input
+                        <MoneyInput
                           id={`${id}-price`}
-                          inputMode="decimal"
-                          className="tabular-nums"
+                          maxDecimals={4}
                           value={line.unit_price}
                           disabled={!editable || busy}
-                          onChange={(e) => updateLine(line.key, { unit_price: e.target.value })}
+                          onValueChange={(value) => updateLine(line.key, { unit_price: value })}
                         />
                       </Field>
                       <Field label="Line total" id={`${id}-ext`} small>
-                        <Input
+                        <MoneyInput
                           id={`${id}-ext`}
-                          inputMode="decimal"
-                          className="tabular-nums"
                           value={line.extended_price}
                           disabled={!editable || busy}
-                          onChange={(e) => updateLine(line.key, { extended_price: e.target.value })}
+                          onValueChange={(value) => updateLine(line.key, { extended_price: value })}
                         />
                       </Field>
                     </div>
