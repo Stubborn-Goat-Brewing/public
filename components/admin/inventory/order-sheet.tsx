@@ -18,6 +18,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog"
 import { OrderStatusBadge } from "./status-badge"
+import { VendorOrderingDialog, type OrderVendorInfo } from "./vendor-ordering-dialog"
 import {
   addOrderLine,
   closeOrder,
@@ -84,6 +85,7 @@ export interface OrderLine {
   units_per_case: number
   order_unit: OrderUnitRule
   vendor: string
+  vendor_id: string | null
   category: string
   par_level: number
   on_hand: number
@@ -145,10 +147,12 @@ export function OrderSheet({
   order,
   lines: initialLines,
   addableProducts,
+  vendorInfo = {},
 }: {
   order: OrderSheetOrder
   lines: OrderLine[]
   addableProducts: { id: string; label: string; vendor: string }[]
+  vendorInfo?: Record<string, OrderVendorInfo>
 }) {
   const router = useRouter()
   const [lines, setLines] = useState(initialLines)
@@ -403,6 +407,8 @@ export function OrderSheet({
       {groups.map(([vendor, vendorLines]) => {
         const timeId = `time-${vendor.replace(/\W+/g, "-")}`
         const receivable = vendorLines.filter((l) => (l.ordered_qty ?? 0) > 0)
+        const vendorId = vendorLines.find((l) => l.vendor_id)?.vendor_id
+        const info = mode === "open" && vendorId ? vendorInfo[vendorId] : undefined
         return (
           <section
             key={vendor}
@@ -420,6 +426,7 @@ export function OrderSheet({
               </div>
               {mode !== "closed" ? (
                 <div className="flex flex-wrap items-end gap-2">
+                  {info ? <VendorOrderingDialog vendor={info} /> : null}
                   <div className="flex flex-col gap-1">
                     <Label htmlFor={timeId} className="text-xs text-muted-foreground">
                       {mode === "open" ? "Date ordered (blank = today)" : "Date received (blank = today)"}

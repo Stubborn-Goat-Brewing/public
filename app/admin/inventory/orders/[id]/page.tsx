@@ -3,6 +3,9 @@ import { requireAdmin } from "@/lib/admin/guard"
 import { loadStaffNames } from "@/lib/admin/staff-names"
 import { AdminShell } from "@/components/admin/admin-shell"
 import { OrderSheet, type OrderLine, type OrderSheetOrder } from "@/components/admin/inventory/order-sheet"
+import type { OrderVendorInfo } from "@/components/admin/inventory/vendor-ordering-dialog"
+import { normalizeVendor, VENDOR_SELECT } from "@/lib/inventory/vendors"
+import { formatDateTime } from "@/lib/inventory/format"
 
 export const metadata = {
   title: "Order | Admin",
@@ -29,7 +32,7 @@ export default async function OrderDetailPage({ params }: { params: Promise<{ id
     supabase
       .from("purchase_order_lines")
       .select(
-        "id, product_id, sku, brand, product_name, container_size, units_per_case, order_unit, vendor, category, par_level, on_hand, on_order, suggested_qty, suggested_cases, ordered_unit, ordered_qty, ordered_at, ordered_by_email, not_ordered_reason, received_qty, received_at, received_by_email, not_received_reason, not_received_note, notes, is_added_manually",
+        "id, product_id, sku, brand, product_name, container_size, units_per_case, order_unit, vendor, vendor_id, category, par_level, on_hand, on_order, suggested_qty, suggested_cases, ordered_unit, ordered_qty, ordered_at, ordered_by_email, not_ordered_reason, received_qty, received_at, received_by_email, not_received_reason, not_received_note, notes, is_added_manually",
       )
       .eq("purchase_order_id", id)
       .order("vendor")
@@ -47,11 +50,32 @@ export default async function OrderDetailPage({ params }: { params: Promise<{ id
   const location = Array.isArray(order.locations) ? order.locations[0] : order.locations
   const count = Array.isArray(order.inventory_counts) ? order.inventory_counts[0] : order.inventory_counts
   const onOrder = new Set((lines ?? []).map((l) => l.product_id as string))
+  const vendorIds = [...new Set((lines ?? []).map((l) => l.vendor_id as string | null).filter(Boolean))] as string[]
+  const { data: vendorRows } =
+    order.status === "open" && vendorIds.length > 0
+      ? await supabase.from("vendors").select(VENDOR_SELECT).in("id", vendorIds)
+      : { data: [] }
+  const orderVendors = (vendorRows ?? []).map(normalizeVendor)
+
   const nameOf = await loadStaffNames(supabase, [
     order.created_by_email,
     order.ordering_completed_by_email,
     order.closed_by_email,
+    ...orderVendors.map((v) => v.credential?.updated_by),
   ])
+  const vendorInfo: Record<string, OrderVendorInfo> = Object.fromEntries(
+    orderVendors.map((v) => [
+      v.id,
+      {
+        ...v,
+        credentialLabel: v.credential
+          ? `Updated ${formatDateTime(v.credential.updated_at)}${
+              v.credential.updated_by ? ` by ${nameOf(v.credential.updated_by)}` : ""
+            }.`
+          : null,
+      },
+    ]),
+  )
 
   const sheetOrder: OrderSheetOrder = {
     id: order.id,
@@ -75,6 +99,7 @@ export default async function OrderDetailPage({ params }: { params: Promise<{ id
         key={`${order.status}-${order.updated_at}-${lines?.length ?? 0}`}
         order={sheetOrder}
         lines={(lines ?? []) as OrderLine[]}
+        vendorInfo={vendorInfo}
         addableProducts={(products ?? [])
           .filter((p) => !onOrder.has(p.id))
           .map((p) => ({ id: p.id, label: `${p.brand} ${p.name} (${p.container_size})`, vendor: p.vendor }))}

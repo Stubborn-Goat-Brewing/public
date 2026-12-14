@@ -12,9 +12,11 @@ const HIDE_AFTER_MS = 60_000
 export function VendorLoginCard({
   vendorId,
   updatedLabel,
+  allowRemove = true,
 }: {
   vendorId: string
   updatedLabel: string | null
+  allowRemove?: boolean
 }) {
   const router = useRouter()
   const [pending, startTransition] = useTransition()
@@ -81,7 +83,7 @@ export function VendorLoginCard({
               {pending ? "Revealing…" : "Reveal"}
             </Button>
           )}
-          {confirmClear ? (
+          {!allowRemove ? null : confirmClear ? (
             <>
               <Button variant="destructive" size="sm" onClick={clear} disabled={pending}>
                 Confirm remove
