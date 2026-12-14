@@ -2,6 +2,7 @@
 
 import { useMemo, useState, useTransition } from "react"
 import { useRouter } from "next/navigation"
+import dynamic from "next/dynamic"
 import { AlertTriangle, Check, ExternalLink, Loader2, Plus, RotateCcw, Sparkles, Trash2 } from "lucide-react"
 import { toast } from "sonner"
 import { Button } from "@/components/ui/button"
@@ -25,6 +26,15 @@ import {
   reopenInvoice,
   saveInvoiceReview,
 } from "@/app/admin/inventory/invoice-actions"
+
+const InvoicePdfViewer = dynamic(() => import("./invoice-pdf-viewer"), {
+  ssr: false,
+  loading: () => (
+    <div className="flex h-[60vh] items-center justify-center rounded-lg border border-border bg-muted text-sm text-muted-foreground xl:h-[80vh]">
+      Loading PDF...
+    </div>
+  ),
+})
 import {
   INVOICE_LINE_TYPES,
   INVOICE_LINE_TYPE_LABEL,
@@ -394,11 +404,7 @@ export function InvoiceReview({
           ) : null}
         </div>
         {pdfUrl ? (
-          <iframe
-            src={pdfUrl}
-            title={`Invoice PDF: ${fileName}`}
-            className="h-[60vh] w-full rounded-lg border border-border bg-muted xl:h-[80vh]"
-          />
+          <InvoicePdfViewer url={pdfUrl} fileName={fileName} />
         ) : (
           <p className="rounded-lg border border-dashed border-border p-6 text-sm text-muted-foreground">
             The PDF couldn&apos;t be loaded.
