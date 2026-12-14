@@ -6,6 +6,8 @@ import { OrderSheet, type OrderLine, type OrderSheetOrder } from "@/components/a
 import type { OrderVendorInfo } from "@/components/admin/inventory/vendor-ordering-dialog"
 import { normalizeVendor, VENDOR_SELECT } from "@/lib/inventory/vendors"
 import { formatDateTime } from "@/lib/inventory/format"
+import { OrderInvoices, type OrderInvoiceRow } from "@/components/admin/inventory/order-invoices"
+import { num, type InvoiceStatus } from "@/lib/inventory/invoices"
 
 export const metadata = {
   title: "Order | Admin",
@@ -28,7 +30,7 @@ export default async function OrderDetailPage({ params }: { params: Promise<{ id
     .maybeSingle()
   if (!order) notFound()
 
-  const [{ data: lines }, { data: products }] = await Promise.all([
+  const [{ data: lines }, { data: products }, { data: invoiceRows }, { data: allVendors }] = await Promise.all([
     supabase
       .from("purchase_order_lines")
       .select(
@@ -45,7 +47,30 @@ export default async function OrderDetailPage({ params }: { params: Promise<{ id
           .order("vendor")
           .order("brand")
       : Promise.resolve({ data: [] as { id: string; sku: string; brand: string; name: string; container_size: string; vendor: string }[] }),
+    supabase
+      .from("invoices")
+      .select("id, status, invoice_number, invoice_date, total, file_name, vendors(name)")
+      .eq("purchase_order_id", id)
+      .order("created_at"),
+    supabase.from("vendors").select("id, name").order("name"),
   ])
+
+  const invoices: OrderInvoiceRow[] = (invoiceRows ?? []).map((i) => {
+    const v = (Array.isArray(i.vendors) ? i.vendors[0] : i.vendors) as { name: string } | null
+    return {
+      id: i.id,
+      status: i.status as InvoiceStatus,
+      invoice_number: i.invoice_number,
+      invoice_date: i.invoice_date,
+      total: num(i.total),
+      file_name: i.file_name,
+      vendor_name: v?.name ?? "Vendor",
+    }
+  })
+  const lineVendors = new Map<string, string>()
+  for (const l of lines ?? []) {
+    if (l.vendor_id && (order.status === "open" || (l.ordered_qty ?? 0) > 0)) lineVendors.set(l.vendor_id, l.vendor)
+  }
 
   const location = Array.isArray(order.locations) ? order.locations[0] : order.locations
   const count = Array.isArray(order.inventory_counts) ? order.inventory_counts[0] : order.inventory_counts
@@ -104,6 +129,14 @@ export default async function OrderDetailPage({ params }: { params: Promise<{ id
           .filter((p) => !onOrder.has(p.id))
           .map((p) => ({ id: p.id, label: `${p.brand} ${p.name} (${p.container_size})`, vendor: p.vendor }))}
       />
+      {order.status !== "open" || invoices.length > 0 ? (
+        <OrderInvoices
+          orderId={order.id}
+          invoices={invoices}
+          orderVendors={[...lineVendors].map(([vid, name]) => ({ id: vid, name })).sort((a, b) => a.name.localeCompare(b.name))}
+          vendors={(allVendors ?? []) as { id: string; name: string }[]}
+        />
+      ) : null}
     </AdminShell>
   )
 }
