@@ -4,6 +4,7 @@ import { cookies, headers } from "next/headers"
 import { redirect } from "next/navigation"
 import { createSessionClient } from "@/lib/supabase/session"
 import { NEXT_COOKIE, safeNext, STAFF_EMAIL_DOMAIN } from "@/lib/admin/sso"
+import { HANDOFF_COOKIE, isHandoffNonce, PREVIEW_HANDOFF_ENABLED, takeHandoff } from "@/lib/admin/preview-handoff"
 
 export interface LoginResult {
   error?: string
@@ -13,13 +14,18 @@ export interface LoginResult {
   redirect?: string
 }
 
+const PREVIEW_ORIGIN = /^https:\/\/[a-z0-9-]+\.v0\.build$/
+
 /**
- * v0 preview hosts (*.v0.build) return straight to their own /auth/callback:
- * the v0 redirect proxy reopens the chat at "/" and drops the OAuth code, so
- * the session is never created. Sign-in runs in a top-level tab (see
- * LoginForm), so the PKCE cookie and the callback share one first-party origin.
+ * The v0 preview proxy hides the *.v0.build host from the server, so the
+ * browser reports its own origin. Only v0 preview origins are honored (and
+ * Supabase still checks its redirect allowlist); everything else keeps the
+ * server-derived callback. Preview sign-in must return to its own
+ * /auth/callback: the v0 redirect proxy reopens the chat and drops the code.
  */
-async function callbackUrl(): Promise<string> {
+async function callbackUrl(clientOrigin: string | null): Promise<string> {
+  if (clientOrigin && PREVIEW_ORIGIN.test(clientOrigin)) return `${clientOrigin}/auth/callback`
+
   const h = await headers()
   const host = h.get("x-forwarded-host") ?? h.get("host") ?? ""
   const proto = h.get("x-forwarded-proto") ?? "https"
@@ -35,21 +41,26 @@ async function callbackUrl(): Promise<string> {
  * callback route reads. `hd` makes Google show only Workspace accounts for
  * our domain; it is a hint, so /auth/callback re-checks the domain.
  */
-export async function startGoogleSignIn(nextPath: string | null): Promise<LoginResult> {
+export async function startGoogleSignIn(
+  nextPath: string | null,
+  clientOrigin: string | null = null,
+  handoffNonce: string | null = null,
+): Promise<LoginResult> {
   const cookieStore = await cookies()
-  cookieStore.set(NEXT_COOKIE, safeNext(nextPath), {
-    httpOnly: true,
-    secure: true,
-    sameSite: "none",
-    path: "/",
-    maxAge: 600,
-  })
+  const shortLived = { httpOnly: true, secure: true, sameSite: "none" as const, path: "/", maxAge: 600 }
+  cookieStore.set(NEXT_COOKIE, safeNext(nextPath), shortLived)
+
+  if (PREVIEW_HANDOFF_ENABLED && isHandoffNonce(handoffNonce)) {
+    cookieStore.set(HANDOFF_COOKIE, handoffNonce, shortLived)
+  } else {
+    cookieStore.delete(HANDOFF_COOKIE)
+  }
 
   const supabase = await createSessionClient()
   const { data, error } = await supabase.auth.signInWithOAuth({
     provider: "google",
     options: {
-      redirectTo: await callbackUrl(),
+      redirectTo: await callbackUrl(clientOrigin),
       skipBrowserRedirect: true,
       queryParams: { hd: STAFF_EMAIL_DOMAIN, prompt: "select_account" },
     },
@@ -64,6 +75,31 @@ export async function startGoogleSignIn(nextPath: string | null): Promise<LoginR
   }
 
   return { redirect: data.url }
+}
+
+/**
+ * Called repeatedly by the embedded preview panel while sign-in runs in
+ * another tab. Returns `{ redirect }` once that tab has verified the staff
+ * member, after installing the session in this (iframe) cookie jar.
+ */
+export async function claimPreviewHandoff(nonce: string, nextPath: string | null): Promise<LoginResult> {
+  if (!PREVIEW_HANDOFF_ENABLED || !isHandoffNonce(nonce)) return {}
+
+  const entry = takeHandoff(nonce)
+  if (!entry) return {}
+
+  const supabase = await createSessionClient()
+  const { error } = await supabase.auth.setSession({
+    access_token: entry.accessToken,
+    refresh_token: entry.refreshToken,
+  })
+  if (error) {
+    console.error("Preview sign-in handoff failed:", error.code ?? error.name, error.message)
+    return { error: "Couldn't finish signing in to the preview. Please try again." }
+  }
+
+  const next = safeNext(nextPath)
+  return { redirect: next === "/admin" || next.startsWith("/admin/") ? next : "/admin" }
 }
 
 export async function signOut(): Promise<void> {
