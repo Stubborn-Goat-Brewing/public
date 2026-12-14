@@ -3,7 +3,8 @@ import { generateText, Output } from "ai"
 import { z } from "zod"
 import type { SupabaseClient } from "@supabase/supabase-js"
 
-export const INVOICE_MODEL = "anthropic/claude-sonnet-5.5"
+// Tried in order. Both are available on the AI Gateway free tier and read PDFs (including scans).
+export const INVOICE_MODELS = ["openai/gpt-5-mini", "google/gemini-2.5-flash"] as const
 
 const money = z.number().nullable()
 
@@ -74,27 +75,43 @@ export async function extractInvoice(pdf: Uint8Array, vendorName: string, catalo
     )
     .join("\n")
 
-  const { output } = await generateText({
-    model: INVOICE_MODEL,
-    output: Output.object({ schema: extractionSchema }),
-    system: SYSTEM,
-    messages: [
-      {
-        role: "user",
-        content: [
+  let lastError: unknown
+  for (const model of INVOICE_MODELS) {
+    try {
+      const { output } = await generateText({
+        model,
+        output: Output.object({ schema: extractionSchema }),
+        system: SYSTEM,
+        messages: [
           {
-            type: "text",
-            text: `Vendor: ${vendorName}\n\nCatalog products we may buy from this vendor (ref | product | size | pack | our saved vendor code):\n${
-              catalogText || "(none)"
-            }\n\nExtract the attached invoice.`,
+            role: "user",
+            content: [
+              {
+                type: "text",
+                text: `Vendor: ${vendorName}\n\nCatalog products we may buy from this vendor (ref | product | size | pack | our saved vendor code):\n${
+                  catalogText || "(none)"
+                }\n\nExtract the attached invoice.`,
+              },
+              { type: "file", mediaType: "application/pdf", data: pdf, filename: "invoice.pdf" },
+            ],
           },
-          { type: "file", mediaType: "application/pdf", data: pdf, filename: "invoice.pdf" },
         ],
-      },
-    ],
-  })
+      })
+      return { extraction: output, model }
+    } catch (error) {
+      console.error(`[invoices] extraction with ${model} failed`, error)
+      lastError = error
+    }
+  }
+  throw lastError
+}
 
-  return output
+function describeExtractionError(error: unknown) {
+  const message = error instanceof Error ? error.message : String(error)
+  if (/free tier|credit|quota|rate limit/i.test(message)) {
+    return "The AI reading service is unavailable on the current AI Gateway plan or is out of credit. Add AI Gateway credit in Vercel, or enter the lines by hand."
+  }
+  return "The invoice couldn't be read automatically. Try again, or enter the lines by hand."
 }
 
 const normalizeCode = (code: string | null | undefined) => (code ?? "").replace(/\s+/g, "").toUpperCase()
@@ -185,11 +202,13 @@ export async function processInvoice(supabase: SupabaseClient, invoiceId: string
 
   const vendor = Array.isArray(invoice.vendors) ? invoice.vendors[0] : invoice.vendors
   let extraction: InvoiceExtraction
+  let extractionModel: string
   try {
-    extraction = await extractInvoice(bytes, (vendor as { name: string } | null)?.name ?? "Unknown vendor", catalog)
+    const result = await extractInvoice(bytes, (vendor as { name: string } | null)?.name ?? "Unknown vendor", catalog)
+    extraction = result.extraction
+    extractionModel = result.model
   } catch (error) {
-    console.error("[invoices] extraction failed", error)
-    return fail("The invoice couldn't be read automatically. Try again, or enter the lines by hand.")
+    return fail(describeExtractionError(error))
   }
 
   const lines = extraction.lines.slice(0, 300).map((line, index) => {
@@ -252,7 +271,7 @@ export async function processInvoice(supabase: SupabaseClient, invoiceId: string
       discounts: extraction.discounts === null ? null : Math.abs(extraction.discounts),
       total: extraction.total,
       extraction,
-      extraction_model: INVOICE_MODEL,
+      extraction_model: extractionModel,
       extracted_at: new Date().toISOString(),
       updated_at: new Date().toISOString(),
     })
