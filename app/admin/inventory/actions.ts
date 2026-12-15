@@ -15,7 +15,7 @@ import { ACCOUNT_TYPES, isHttpUrl, MAX_VENDOR_CONTACTS, ORDERING_METHODS } from 
  * workflow (draft-only edits, order -> receive -> close). These actions only
  * validate input shape and translate errors for the UI.
  */
-type Result = { ok: boolean; error?: string; id?: string }
+type Result = { ok: boolean; error?: string; id?: string; removedFromOrders?: number[] }
 
 const UNAUTHORIZED: Result = { ok: false, error: "You do not have permission to do that, or your session expired." }
 
@@ -283,11 +283,11 @@ export async function saveProduct(input: unknown): Promise<Result> {
     .maybeSingle()
   if (!vendor) return { ok: false, error: "Choose a vendor." }
 
-  let current: { sku: string; vendor_id: string; category: string; name: string } | null = null
+  let current: { sku: string; vendor_id: string; category: string; name: string; status: string } | null = null
   if (id) {
     const { data } = await supabase
       .from("bar_products")
-      .select("sku, vendor_id, category, name")
+      .select("sku, vendor_id, category, name, status")
       .eq("id", id)
       .maybeSingle()
     if (!data) return { ok: false, error: "Product not found." }
@@ -312,6 +312,30 @@ export async function saveProduct(input: unknown): Promise<Result> {
     sku = next
   }
   const fields = { ...rest, sku }
+
+  // Mirrors the bar_products_remove_discontinued_from_open_orders trigger, which
+  // deletes these lines silently, so the admin can be told what was removed.
+  let removedFromOrders: number[] = []
+  if (id && rest.status === "discontinue" && current?.status !== "discontinue") {
+    const { data: lines } = await supabase
+      .from("purchase_order_lines")
+      .select("ordered_qty, purchase_orders!inner(order_number, status)")
+      .eq("product_id", id)
+      .eq("purchase_orders.status", "open")
+      .is("ordered_at", null)
+      .is("received_qty", null)
+    removedFromOrders = [
+      ...new Set(
+        (lines ?? [])
+          .filter((l) => !l.ordered_qty)
+          .map((l) => {
+            const po = l.purchase_orders as unknown as { order_number: number } | { order_number: number }[]
+            return Array.isArray(po) ? po[0]?.order_number : po.order_number
+          })
+          .filter((n): n is number => typeof n === "number"),
+      ),
+    ].sort((a, b) => a - b)
+  }
 
   let productId = id
   if (productId) {
@@ -344,7 +368,7 @@ export async function saveProduct(input: unknown): Promise<Result> {
   }
 
   revalidateInventory()
-  return { ok: true, id: productId }
+  return { ok: true, id: productId, removedFromOrders }
 }
 
 export async function deleteProduct(id: unknown): Promise<Result> {

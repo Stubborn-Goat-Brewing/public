@@ -311,6 +311,14 @@ function ProductDialog({
         return
       }
       toast.success(product ? "Product updated." : "Product added.")
+      const removed = result.removedFromOrders ?? []
+      if (removed.length) {
+        const orders = removed.map((n) => `#${n}`).join(", ")
+        toast.info(`Removed from open order${removed.length === 1 ? "" : "s"} ${orders}`, {
+          description: "Discontinued products are taken off orders that haven't been placed yet.",
+          duration: 8000,
+        })
+      }
       onClose()
       router.refresh()
     })
