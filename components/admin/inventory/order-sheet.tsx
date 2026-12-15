@@ -18,6 +18,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog"
 import { OrderStatusBadge } from "./status-badge"
+import { VendorOrderingDialog, type OrderVendorInfo } from "./vendor-ordering-dialog"
 import {
   addOrderLine,
   closeOrder,
@@ -27,6 +28,7 @@ import {
   recordReceiptLine,
   removeOrderLine,
   reopenOrdering,
+  reopenOrder,
   updateOrderNotes,
 } from "@/app/admin/inventory/actions"
 import {
@@ -84,6 +86,7 @@ export interface OrderLine {
   units_per_case: number
   order_unit: OrderUnitRule
   vendor: string
+  vendor_id: string | null
   category: string
   par_level: number
   on_hand: number
@@ -145,10 +148,12 @@ export function OrderSheet({
   order,
   lines: initialLines,
   addableProducts,
+  vendorInfo = {},
 }: {
   order: OrderSheetOrder
   lines: OrderLine[]
   addableProducts: { id: string; label: string; vendor: string }[]
+  vendorInfo?: Record<string, OrderVendorInfo>
 }) {
   const router = useRouter()
   const [lines, setLines] = useState(initialLines)
@@ -179,6 +184,7 @@ export function OrderSheet({
   const [notes, setNotes] = useState(order.notes ?? "")
   const [addProductId, setAddProductId] = useState("")
   const [closeOpen, setCloseOpen] = useState(false)
+  const [reopenOpen, setReopenOpen] = useState(false)
   const [pending, startTransition] = useTransition()
 
   const mode = order.status
@@ -403,6 +409,8 @@ export function OrderSheet({
       {groups.map(([vendor, vendorLines]) => {
         const timeId = `time-${vendor.replace(/\W+/g, "-")}`
         const receivable = vendorLines.filter((l) => (l.ordered_qty ?? 0) > 0)
+        const vendorId = vendorLines.find((l) => l.vendor_id)?.vendor_id
+        const info = mode === "open" && vendorId ? vendorInfo[vendorId] : undefined
         return (
           <section
             key={vendor}
@@ -420,6 +428,7 @@ export function OrderSheet({
               </div>
               {mode !== "closed" ? (
                 <div className="flex flex-wrap items-end gap-2">
+                  {info ? <VendorOrderingDialog vendor={info} /> : null}
                   <div className="flex flex-col gap-1">
                     <Label htmlFor={timeId} className="text-xs text-muted-foreground">
                       {mode === "open" ? "Date ordered (blank = today)" : "Date received (blank = today)"}
@@ -584,7 +593,42 @@ export function OrderSheet({
             )}
           </div>
         </div>
-      ) : null}
+      ) : (
+        <div className="flex flex-col gap-3 rounded-lg border border-border px-4 py-3 sm:flex-row sm:items-center sm:justify-between">
+          <p className="text-sm text-muted-foreground">
+            This order is closed. Reopen it to correct received quantities or mark items not received.
+          </p>
+          <Button variant="outline" disabled={pending} onClick={() => setReopenOpen(true)}>
+            Reopen order
+          </Button>
+        </div>
+      )}
+
+      <Dialog open={reopenOpen} onOpenChange={setReopenOpen}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Reopen order #{order.order_number}?</DialogTitle>
+            <DialogDescription>
+              The order goes back to receiving so you can update items. Anything not yet received counts as
+              on-order again until you close it.
+            </DialogDescription>
+          </DialogHeader>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setReopenOpen(false)}>
+              Cancel
+            </Button>
+            <Button
+              disabled={pending}
+              onClick={() => {
+                setReopenOpen(false)
+                runTransition(() => reopenOrder(order.id), "Order reopened.")
+              }}
+            >
+              Reopen order
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
 
       <Dialog open={closeOpen} onOpenChange={setCloseOpen}>
         <DialogContent>

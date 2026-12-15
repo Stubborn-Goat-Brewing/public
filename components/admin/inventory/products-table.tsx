@@ -54,6 +54,7 @@ export type VendorOption = { id: string; name: string; code: string; is_active: 
 type Location = { id: number; name: string; is_active: boolean }
 
 const SELECT_CLASS = "h-10 rounded-md border border-input bg-background px-3 text-sm text-foreground"
+const CUSTOM_SIZE = "__custom__"
 
 export function ProductsTable({
   products,
@@ -70,6 +71,11 @@ export function ProductsTable({
   const [editing, setEditing] = useState<ProductRow | "new" | null>(null)
 
   const brands = useMemo(() => [...new Set(products.map((p) => p.brand))].sort(), [products])
+  const sizes = useMemo(() => {
+    const known = new Set<string>(CONTAINER_SIZES)
+    const added = [...new Set(products.map((p) => p.container_size).filter((s) => s && !known.has(s)))].sort()
+    return [...CONTAINER_SIZES, ...added]
+  }, [products])
 
   const filtered = products.filter((p) => {
     if (status !== "all" && p.status !== status) return false
@@ -206,6 +212,7 @@ export function ProductsTable({
           locations={locations}
           vendors={vendors}
           brands={brands}
+          sizes={sizes}
           onClose={() => setEditing(null)}
         />
       ) : null}
@@ -218,12 +225,14 @@ function ProductDialog({
   locations,
   vendors,
   brands,
+  sizes,
   onClose,
 }: {
   product: ProductRow | null
   locations: Location[]
   vendors: VendorOption[]
   brands: string[]
+  sizes: string[]
   onClose: () => void
 }) {
   const router = useRouter()
@@ -255,9 +264,22 @@ function ProductDialog({
   const vendorOptions = vendors.filter((v) => v.is_active || v.id === product?.vendor_id)
   const vendorCode = vendors.find((v) => v.id === form.vendor_id)?.code
   const sizeOptions =
-    product && !(CONTAINER_SIZES as readonly string[]).includes(product.container_size)
-      ? [product.container_size, ...CONTAINER_SIZES]
-      : [...CONTAINER_SIZES]
+    product?.container_size && !sizes.includes(product.container_size) ? [product.container_size, ...sizes] : sizes
+  const [customSize, setCustomSize] = useState(false)
+
+  function chooseSize(e: React.ChangeEvent<HTMLSelectElement>) {
+    if (e.target.value === CUSTOM_SIZE) {
+      setCustomSize(true)
+      setForm((f) => ({ ...f, container_size: "" }))
+      return
+    }
+    setForm((f) => ({ ...f, container_size: e.target.value }))
+  }
+
+  function cancelCustomSize() {
+    setCustomSize(false)
+    setForm((f) => ({ ...f, container_size: product?.container_size ?? "" }))
+  }
 
   // Show the saved Item ID until a field it is built from changes. The server
   // generates the final value and adds a number if another product has it.
@@ -289,6 +311,14 @@ function ProductDialog({
         return
       }
       toast.success(product ? "Product updated." : "Product added.")
+      const removed = result.removedFromOrders ?? []
+      if (removed.length) {
+        const orders = removed.map((n) => `#${n}`).join(", ")
+        toast.info(`Removed from open order${removed.length === 1 ? "" : "s"} ${orders}`, {
+          description: "Discontinued products are taken off orders that haven't been placed yet.",
+          duration: 8000,
+        })
+      }
       onClose()
       router.refresh()
     })
@@ -352,17 +382,39 @@ function ProductDialog({
                 ))}
               </select>
             </Field>
-            <Field id="p-size" label="Container size">
-              <select id="p-size" required className={SELECT_CLASS} value={form.container_size} onChange={set("container_size")}>
-                <option value="" disabled>
-                  Choose a size
-                </option>
-                {sizeOptions.map((s) => (
-                  <option key={s} value={s}>
-                    {s}
+            <Field
+              id="p-size"
+              label="Container size"
+              hint={customSize ? "For example 20 LB, 1/6 BBL, or 375 ML." : undefined}
+            >
+              {customSize ? (
+                <div className="flex gap-2">
+                  <Input
+                    id="p-size"
+                    required
+                    autoFocus
+                    maxLength={40}
+                    placeholder="New size"
+                    value={form.container_size}
+                    onChange={set("container_size")}
+                  />
+                  <Button type="button" variant="ghost" onClick={cancelCustomSize}>
+                    Cancel
+                  </Button>
+                </div>
+              ) : (
+                <select id="p-size" required className={SELECT_CLASS} value={form.container_size} onChange={chooseSize}>
+                  <option value="" disabled>
+                    Choose a size
                   </option>
-                ))}
-              </select>
+                  {sizeOptions.map((s) => (
+                    <option key={s} value={s}>
+                      {s}
+                    </option>
+                  ))}
+                  <option value={CUSTOM_SIZE}>Add a new size…</option>
+                </select>
+              )}
             </Field>
             <Field id="p-upc" label="Units per case">
               <Input id="p-upc" type="number" inputMode="numeric" required min={1} max={1000} value={form.units_per_case} onChange={set("units_per_case")} />

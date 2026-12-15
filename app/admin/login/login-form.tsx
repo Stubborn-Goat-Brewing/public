@@ -1,11 +1,11 @@
 "use client"
 
-import { useState, useTransition } from "react"
+import { useCallback, useEffect, useRef, useState, useTransition } from "react"
 import { useSearchParams } from "next/navigation"
 import { Loader2 } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent } from "@/components/ui/card"
-import { startGoogleSignIn } from "./actions"
+import { claimPreviewHandoff, startGoogleSignIn } from "./actions"
 
 const CALLBACK_ERRORS: Record<string, string> = {
   not_authorized: "This account does not have admin access. Ask a system admin to add you.",
@@ -31,23 +31,87 @@ export function LoginForm() {
   const [error, setError] = useState<string | null>(CALLBACK_ERRORS[searchParams.get("error") ?? ""] ?? null)
   const [isPending, startTransition] = useTransition()
 
-  function handleGoogle() {
+  const [inFrame, setInFrame] = useState(false)
+  const autoStart = searchParams.get("sso") === "1"
+  const handoffNonce = searchParams.get("handoff")
+  const handoffDone = handoffNonce === "done"
+  const autoStarted = useRef(false)
+  const pollTimer = useRef<ReturnType<typeof setInterval> | null>(null)
+
+  useEffect(() => () => {
+    if (pollTimer.current) clearInterval(pollTimer.current)
+  }, [])
+
+  const waitForHandoff = useCallback(
+    (nonce: string) => {
+      if (pollTimer.current) clearInterval(pollTimer.current)
+      const deadline = Date.now() + 5 * 60_000
+      let inFlight = false
+      pollTimer.current = setInterval(async () => {
+        if (inFlight) return
+        if (Date.now() > deadline) {
+          if (pollTimer.current) clearInterval(pollTimer.current)
+          setInFrame(false)
+          setError("Sign-in timed out. Please try again.")
+          return
+        }
+        inFlight = true
+        try {
+          const result = await claimPreviewHandoff(nonce, next)
+          if (result.error || result.redirect) {
+            if (pollTimer.current) clearInterval(pollTimer.current)
+            if (result.error) {
+              setInFrame(false)
+              setError(result.error)
+            } else if (result.redirect) {
+              window.location.href = result.redirect
+            }
+          }
+        } finally {
+          inFlight = false
+        }
+      }, 2000)
+    },
+    [next],
+  )
+
+  const handleGoogle = useCallback(() => {
+    // Inside an iframe (the v0 preview) Google refuses to be framed and the
+    // iframe's cookies are separate from a normal tab, so run sign-in in a
+    // top-level tab and, in dev, pick the session back up here via a nonce.
+    if (window.self !== window.top) {
+      const nonce = Array.from(crypto.getRandomValues(new Uint8Array(32)), (b) =>
+        b.toString(16).padStart(2, "0"),
+      ).join("")
+      const url = new URL("/admin/login", window.location.origin)
+      url.searchParams.set("next", next)
+      url.searchParams.set("sso", "1")
+      url.searchParams.set("handoff", nonce)
+      window.open(url.toString(), "_blank", "noopener")
+      setError(null)
+      setInFrame(true)
+      if (process.env.NODE_ENV === "development") waitForHandoff(nonce)
+      return
+    }
+
     setError(null)
     startTransition(async () => {
-      const result = await startGoogleSignIn(next)
+      const nonce = handoffNonce && handoffNonce !== "done" ? handoffNonce : null
+      const result = await startGoogleSignIn(next, window.location.origin, nonce)
       if (result.error || !result.redirect) {
         setError(result.error ?? "Could not start Google sign-in.")
         return
       }
-      // Google refuses to render its sign-in page inside an iframe, so break
-      // out of embeds (like the v0 preview) instead of navigating the frame.
-      if (window.self !== window.top) {
-        window.open(result.redirect, "_blank", "noopener")
-      } else {
-        window.location.href = result.redirect
-      }
+      window.location.href = result.redirect
     })
-  }
+  }, [next, handoffNonce, waitForHandoff])
+
+  useEffect(() => {
+    if (autoStart && !autoStarted.current && window.self === window.top) {
+      autoStarted.current = true
+      handleGoogle()
+    }
+  }, [autoStart, handleGoogle])
 
   return (
     <Card>
@@ -55,10 +119,21 @@ export function LoginForm() {
         <Button type="button" variant="outline" className="w-full" onClick={handleGoogle} disabled={isPending}>
           {isPending ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" /> : <GoogleMark />}
           Sign in with Google
-        </Button>
-        <p className="text-center text-xs leading-relaxed text-muted-foreground">
-          Use your @stubborngoatbrewing.com Workspace account.
-        </p>
+  </Button>
+
+
+        {inFrame && (
+          <p role="status" className="flex items-center gap-2 text-sm leading-relaxed text-muted-foreground">
+            <Loader2 className="h-4 w-4 shrink-0 animate-spin" aria-hidden="true" />
+            {"Finish signing in with Google in the new tab. This preview signs in automatically when you're done."}
+          </p>
+        )}
+
+        {handoffDone && (
+          <p role="status" className="text-sm leading-relaxed text-muted-foreground">
+            {"You're signed in. Close this tab and go back to the v0 preview."}
+          </p>
+        )}
 
         {error && (
           <p role="alert" className="text-sm text-destructive">

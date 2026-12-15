@@ -6,6 +6,9 @@ import { InventoryHeader } from "@/components/admin/inventory/inventory-subnav"
 import { OrderStatusBadge, ProductStatusBadge } from "@/components/admin/inventory/status-badge"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
 import { formatCountDate, formatDate, formatDateTime, type OrderStatus } from "@/lib/inventory/format"
+import { VendorItemsEditor, type VendorItemRow } from "@/components/admin/inventory/vendor-items-editor"
+import { ProductPriceHistory, type PriceHistoryRow } from "@/components/admin/inventory/product-price-history"
+import { num } from "@/lib/inventory/invoices"
 
 export const metadata = {
   title: "Product History | Admin",
@@ -48,7 +51,14 @@ export default async function ProductHistoryPage({ params }: { params: Promise<{
     .maybeSingle()
   if (!product) notFound()
 
-  const [{ data: countLines }, { data: orderLines }, { data: locations }] = await Promise.all([
+  const [
+    { data: countLines },
+    { data: orderLines },
+    { data: locations },
+    { data: vendorItemRows },
+    { data: priceRows },
+    { data: vendors },
+  ] = await Promise.all([
     supabase
       .from("inventory_count_lines")
       .select("on_hand, on_order, par_level, inventory_counts!inner(id, location_id, count_date, submitted_at, status, source)")
@@ -61,7 +71,49 @@ export default async function ProductHistoryPage({ params }: { params: Promise<{
       .eq("product_id", id)
       .limit(500),
     supabase.from("locations").select("id, name"),
+    supabase
+      .from("vendor_products")
+      .select("id, vendor_id, vendor_item_code, notes, vendors(name)")
+      .eq("product_id", id),
+    supabase
+      .from("product_price_history")
+      .select(
+        "id, vendor_id, invoice_id, invoice_date, vendor_item_code, unit, quantity, unit_price, units_per_case, cost_per_each, created_at, vendors(name), invoices(invoice_number)",
+      )
+      .eq("product_id", id)
+      .order("invoice_date", { ascending: false })
+      .order("created_at", { ascending: false })
+      .limit(500),
+    supabase.from("vendors").select("id, name").order("name"),
   ])
+
+  const relName = (rel: unknown, key: string) =>
+    ((Array.isArray(rel) ? rel[0] : rel) as Record<string, string | null> | null)?.[key] ?? null
+  const vendorItems: VendorItemRow[] = (vendorItemRows ?? [])
+    .map((v) => ({
+      id: v.id,
+      vendor_id: v.vendor_id,
+      vendor_name: relName(v.vendors, "name") ?? "Vendor",
+      vendor_item_code: v.vendor_item_code,
+      notes: v.notes,
+    }))
+    .sort((a, b) =>
+      a.vendor_id === product.vendor_id ? -1 : b.vendor_id === product.vendor_id ? 1 : a.vendor_name.localeCompare(b.vendor_name),
+    )
+  const prices: PriceHistoryRow[] = (priceRows ?? []).map((p) => ({
+    id: p.id,
+    vendor_id: p.vendor_id,
+    vendor_name: relName(p.vendors, "name") ?? "Vendor",
+    invoice_id: p.invoice_id,
+    invoice_number: relName(p.invoices, "invoice_number"),
+    invoice_date: p.invoice_date,
+    vendor_item_code: p.vendor_item_code,
+    unit: p.unit,
+    quantity: num(p.quantity),
+    unit_price: num(p.unit_price) ?? 0,
+    units_per_case: p.units_per_case,
+    cost_per_each: num(p.cost_per_each) ?? 0,
+  }))
 
   const locationName = new Map((locations ?? []).map((l) => [l.id as number, l.name as string]))
   const counts = ((countLines ?? []) as unknown as CountHistory[]).sort((a, b) =>
@@ -120,6 +172,32 @@ export default async function ProductHistoryPage({ params }: { params: Promise<{
         }
         actions={<ProductStatusBadge status={product.status} />}
       />
+
+      <div className="mb-8 grid gap-8 lg:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]">
+        <section aria-labelledby="vendors-heading" className="flex flex-col gap-3">
+          <div>
+            <h2 id="vendors-heading" className="text-lg font-semibold text-foreground">
+              Vendors &amp; item numbers
+            </h2>
+            <p className="text-pretty text-sm leading-relaxed text-muted-foreground">
+              Each vendor&apos;s item number for this product. Invoices use these to match lines automatically, and
+              new numbers are saved when an invoice is approved.
+            </p>
+          </div>
+          <VendorItemsEditor
+            productId={product.id}
+            currentVendorId={product.vendor_id}
+            items={vendorItems}
+            vendors={(vendors ?? []) as { id: string; name: string }[]}
+          />
+        </section>
+        <section aria-labelledby="prices-heading" className="flex flex-col gap-3">
+          <h2 id="prices-heading" className="text-lg font-semibold text-foreground">
+            Price history
+          </h2>
+          <ProductPriceHistory rows={prices} />
+        </section>
+      </div>
 
       <div className="grid gap-8 lg:grid-cols-2">
         <section aria-labelledby="counts-heading">
