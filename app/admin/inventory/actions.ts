@@ -6,7 +6,7 @@ import type { SupabaseClient } from "@supabase/supabase-js"
 import { z } from "zod"
 import { getAdminSession } from "@/lib/admin/guard"
 import { notifyCountSubmitted, notifyOrderClosed, notifyOrderSubmitted } from "@/lib/inventory/notifications"
-import { BAR_CATEGORIES, CONTAINER_SIZES, ORDER_UNIT_RULES, PRODUCT_STATUSES } from "@/lib/inventory/format"
+import { BAR_CATEGORIES, ORDER_UNIT_RULES, PRODUCT_STATUSES } from "@/lib/inventory/format"
 import { buildItemId, uniqueItemId } from "@/lib/inventory/sku"
 import { ACCOUNT_TYPES, isHttpUrl, MAX_VENDOR_CONTACTS, ORDERING_METHODS } from "@/lib/inventory/vendors"
 
@@ -239,7 +239,10 @@ const productSchema = z.object({
   brand: z.string().trim().min(1, "Enter a brand.").max(120),
   name: z.string().trim().min(1, "Enter a product name.").max(160),
   category: z.enum(BAR_CATEGORIES),
-  container_size: z.enum(CONTAINER_SIZES, { error: "Choose a container size." }),
+  container_size: z
+    .string()
+    .transform((v) => v.trim().replace(/\s+/g, " "))
+    .pipe(z.string().min(1, "Choose or enter a container size.").max(40, "Container size must be 40 characters or fewer.")),
   units_per_case: z.number().int().min(1, "Units per case must be at least 1.").max(1000),
   order_unit: z.enum(ORDER_UNIT_RULES, { error: "Choose how this product is ordered." }),
   status: z.enum(PRODUCT_STATUSES),
