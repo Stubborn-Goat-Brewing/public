@@ -9,7 +9,7 @@ export const INVOICE_STATUS_LABEL: Record<InvoiceStatus, string> = {
   failed: "Couldn't read",
 }
 
-export const INVOICE_LINE_TYPES = ["product", "deposit", "credit", "fee", "other"] as const
+export const INVOICE_LINE_TYPES = ["product", "deposit", "credit", "fee", "tax", "other"] as const
 export type InvoiceLineType = (typeof INVOICE_LINE_TYPES)[number]
 
 export const INVOICE_LINE_TYPE_LABEL: Record<InvoiceLineType, string> = {
@@ -17,6 +17,7 @@ export const INVOICE_LINE_TYPE_LABEL: Record<InvoiceLineType, string> = {
   deposit: "Deposit",
   credit: "Credit / return",
   fee: "Fee / delivery",
+  tax: "Tax",
   other: "Other",
 }
 

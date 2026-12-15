@@ -12,7 +12,9 @@ const extractionSchema = z.object({
   invoice_number: z.string().nullable().describe("The vendor's invoice number, exactly as printed."),
   invoice_date: z.string().nullable().describe("Invoice date as YYYY-MM-DD."),
   subtotal: money.describe("Subtotal before tax, deposits, and fees, if printed."),
-  tax: money,
+  tax: money.describe(
+    "Tax only when it is printed as a summary total beneath the lines. Null when tax appears as one of the invoice's line items.",
+  ),
   deposits: money.describe("Total keg/case/bottle deposits charged, if printed separately."),
   discounts: money.describe(
     "Invoice-level discounts only (e.g. a whole-invoice promo or prompt-pay discount), as a positive number. Do not include discounts already taken on individual lines.",
@@ -21,8 +23,10 @@ const extractionSchema = z.object({
   lines: z.array(
     z.object({
       line_type: z
-        .enum(["product", "deposit", "credit", "fee", "other"])
-        .describe("product = an item sold; deposit = keg/case/bottle deposit; credit = return or credit; fee = delivery, fuel, or service charge."),
+        .enum(["product", "deposit", "credit", "fee", "tax", "other"])
+        .describe(
+          "product = an item sold; deposit = keg/case/bottle deposit; credit = return or credit; fee = delivery, fuel, or service charge; tax = a sales, excise, or other tax charge listed as a line item.",
+        ),
       vendor_item_code: z.string().nullable().describe("The vendor's item number / SKU / product code for this line."),
       description: z.string().describe("Line description as printed."),
       quantity: z.number().nullable().describe("Quantity shipped/invoiced (not ordered, if both are shown)."),
@@ -62,6 +66,7 @@ export interface CatalogProduct {
 const SYSTEM = `You read supplier invoices for a craft brewery's bar (beer, wine, spirits, mixers, supplies).
 Extract the header totals and every line exactly as printed. Do not invent values: use null for anything not on the invoice.
 Credits and returns are negative amounts. Keep deposits on their own lines with line_type "deposit" rather than adding them to product prices.
+Tax is counted once. If the invoice lists tax as a line item, give that line line_type "tax" and leave the header tax null. Only fill the header tax when tax is printed as a summary total and not as a line.
 Match each product line to the catalog only when brand, product, and package size clearly agree. A vendor item code that equals the catalog code is a strong match.
 Never match across different package sizes (e.g. a 1/2 bbl keg is not a 1/6 bbl keg; a 750ml is not a 1.75L).`
 
@@ -211,7 +216,9 @@ export async function processInvoice(supabase: SupabaseClient, invoiceId: string
     return fail(describeExtractionError(error))
   }
 
-  const lines = extraction.lines.slice(0, 300).map((line, index) => {
+  const lines = extraction.lines.slice(0, 300).map((rawLine, index) => {
+    const looksLikeTax = (rawLine.line_type === "fee" || rawLine.line_type === "other") && /\btax/i.test(rawLine.description)
+    const line = looksLikeTax ? { ...rawLine, line_type: "tax" as const } : rawLine
     const code = line.vendor_item_code?.trim().slice(0, 60) || null
     let productId: string | null = null
     let matchSource: "code" | "ai" | null = null
@@ -247,6 +254,7 @@ export async function processInvoice(supabase: SupabaseClient, invoiceId: string
     }
   })
 
+  const hasTaxLines = lines.some((line) => line.line_type === "tax")
   const validDate = extraction.invoice_date && /^\d{4}-\d{2}-\d{2}$/.test(extraction.invoice_date) ? extraction.invoice_date : null
 
   const { error: deleteError } = await supabase.from("invoice_lines").delete().eq("invoice_id", invoiceId)
@@ -266,7 +274,7 @@ export async function processInvoice(supabase: SupabaseClient, invoiceId: string
       invoice_number: extraction.invoice_number?.trim().slice(0, 60) || null,
       invoice_date: validDate,
       subtotal: extraction.subtotal,
-      tax: extraction.tax,
+      tax: hasTaxLines ? null : extraction.tax,
       deposits: extraction.deposits,
       discounts: extraction.discounts === null ? null : Math.abs(extraction.discounts),
       total: extraction.total,

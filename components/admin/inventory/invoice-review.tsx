@@ -285,7 +285,9 @@ export function InvoiceReview({
   }
   const linesTotal = draft.reduce((sum, l) => sum + (lineTotalOf(l) ?? 0), 0)
   const hasDepositLines = draft.some((l) => l.line_type === "deposit")
-  const tax = toNum(header.tax) || 0
+  const hasTaxLines = draft.some((l) => l.line_type === "tax")
+  const headerTax = toNum(header.tax) || 0
+  const tax = hasTaxLines ? 0 : headerTax
   const deposits = hasDepositLines ? 0 : toNum(header.deposits) || 0
   const invoiceDiscount = Math.max(toNum(header.discounts) || 0, 0)
   const productBase = draft
@@ -508,11 +510,19 @@ export function InvoiceReview({
             ) : null}
             <div className="flex justify-between gap-4">
               <span className="text-muted-foreground">
-                Lines + tax{deposits ? " + deposits" : ""}
+                Lines{tax ? " + tax" : ""}
+                {deposits ? " + deposits" : ""}
                 {invoiceDiscount ? " − invoice discount" : ""}
               </span>
               <span className="tabular-nums text-foreground">{formatMoney(expectedTotal)}</span>
             </div>
+            {hasTaxLines && headerTax ? (
+              <p className="flex items-start gap-1.5 text-muted-foreground">
+                <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+                Tax is already on a line item, so the Tax field above isn&apos;t added again. Clear it to avoid
+                confusion.
+              </p>
+            ) : null}
             {totalDiff !== null && Math.abs(totalDiff) > 0.05 ? (
               <p className="flex items-start gap-1.5 text-destructive">
                 <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
