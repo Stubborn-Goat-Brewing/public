@@ -216,6 +216,10 @@ export async function reopenOrdering(poId: unknown) {
   return orderTransition("reopen_purchase_order_ordering", poId)
 }
 
+export async function reopenOrder(poId: unknown) {
+  return orderTransition("reopen_purchase_order", poId)
+}
+
 export async function closeOrder(poId: unknown) {
   return orderTransition("close_purchase_order", poId, notifyOrderClosed)
 }
