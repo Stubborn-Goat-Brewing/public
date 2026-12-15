@@ -1,8 +1,6 @@
 import type React from "react"
 import Link from "next/link"
 import Image from "next/image"
-import { ExternalLink } from "lucide-react"
-import { Button } from "@/components/ui/button"
 import { currentPermissions } from "@/lib/admin/guard"
 import { AdminTopNav, WorkflowSubnav } from "./admin-nav-link"
 import { UserMenu } from "./user-menu"
@@ -33,12 +31,7 @@ export async function AdminShell({
           <AdminTopNav permissions={permissions} />
 
           <div className="ml-auto flex items-center gap-2">
-            <Button asChild variant="ghost" size="sm" className="hidden lg:inline-flex">
-              <Link href="/events" target="_blank" rel="noopener noreferrer">
-                View site
-                <ExternalLink className="ml-1.5 h-3.5 w-3.5" aria-hidden="true" />
-              </Link>
-            </Button>
+
             <UserMenu email={email} />
           </div>
         </div>
