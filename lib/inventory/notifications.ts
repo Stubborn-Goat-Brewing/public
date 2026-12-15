@@ -169,32 +169,38 @@ function qtyLabel(qty: number, unit: "case" | "each") {
   return `${n} each`
 }
 
-function shortItemRows(lines: OrderLineSummary[]) {
-  return lines
-    .filter((l) => l.received_qty === null || l.received_qty < orderedEach(l))
-    .sort(
-      (a, b) =>
-        (a.vendor ?? "").localeCompare(b.vendor ?? "") || (a.product_name ?? "").localeCompare(b.product_name ?? ""),
-    )
-    .map((l) => {
-      const unit = l.ordered_unit ?? "each"
-      const upc = Math.max(l.units_per_case ?? 1, 1)
-      const received =
-        l.received_qty === null ? "Not entered" : qtyLabel(unit === "case" ? l.received_qty / upc : l.received_qty, unit)
-      const item = [l.product_name ?? "Unnamed item", l.container_size].filter(Boolean).join(", ")
-      return [
-        item,
-        l.vendor ?? "No vendor",
-        qtyLabel(l.ordered_qty ?? 0, unit),
-        received,
-        notReceivedLabel(l.not_received_reason, l.not_received_note) || "No reason given",
-      ]
-    })
+// ordered_qty and received_qty are both stored in eaches; ordered_unit only controls display.
+function displayQty(eaches: number, l: OrderLineSummary) {
+  const unit = l.ordered_unit ?? "each"
+  const upc = Math.max(l.units_per_case ?? 1, 1)
+  return qtyLabel(unit === "case" ? eaches / upc : eaches, unit)
 }
 
-function orderedEach(l: OrderLineSummary) {
-  const qty = l.ordered_qty ?? 0
-  return (l.ordered_unit ?? "each") === "case" ? qty * Math.max(l.units_per_case ?? 1, 1) : qty
+function itemLabel(l: OrderLineSummary) {
+  return [l.product_name ?? "Unnamed item", l.container_size].filter(Boolean).join(", ")
+}
+
+function byVendorThenName(a: OrderLineSummary, b: OrderLineSummary) {
+  return (a.vendor ?? "").localeCompare(b.vendor ?? "") || (a.product_name ?? "").localeCompare(b.product_name ?? "")
+}
+
+function orderedItemRows(lines: OrderLineSummary[]) {
+  return [...lines]
+    .sort(byVendorThenName)
+    .map((l) => [itemLabel(l), l.vendor ?? "No vendor", displayQty(l.ordered_qty ?? 0, l)])
+}
+
+function shortItemRows(lines: OrderLineSummary[]) {
+  return lines
+    .filter((l) => l.received_qty === null || l.received_qty < (l.ordered_qty ?? 0))
+    .sort(byVendorThenName)
+    .map((l) => [
+      itemLabel(l),
+      l.vendor ?? "No vendor",
+      displayQty(l.ordered_qty ?? 0, l),
+      l.received_qty === null ? "Not entered" : displayQty(l.received_qty, l),
+      notReceivedLabel(l.not_received_reason, l.not_received_note) || "No reason given",
+    ])
 }
 
 async function loadOrder(supabase: SupabaseClient, poId: string) {
@@ -225,6 +231,11 @@ export async function notifyOrderSubmitted(supabase: SupabaseClient, poId: strin
   const location = order.locations?.name ?? "Unknown location"
 
   await send({
+    table: {
+      title: "Order summary",
+      columns: ["Item", "Vendor", "Ordered"],
+      rows: orderedItemRows(ordered),
+    },
     subject: `Order #${order.order_number} submitted: ${location}`,
     heading: `Order #${order.order_number} was submitted`,
     details: [
