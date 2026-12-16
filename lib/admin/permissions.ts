@@ -7,6 +7,7 @@ export const PERMISSIONS = [
   "inventory.manage",
   "orders.manage",
   "events.manage",
+  "inventory.adjust",
 ] as const
 
 export type Permission = (typeof PERMISSIONS)[number]
