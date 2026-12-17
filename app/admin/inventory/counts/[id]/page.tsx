@@ -27,7 +27,13 @@ export default async function CountDetailPage({ params }: { params: Promise<{ id
     .maybeSingle()
   if (!count) notFound()
 
-  const deleteBar = permissions.includes("inventory.manage") ? (
+  const linkedOrder = Array.isArray(count.purchase_orders) ? count.purchase_orders[0] : count.purchase_orders
+  const deleteBar = !permissions.includes("inventory.manage") ? null : linkedOrder ? (
+    <p className="mb-4 text-right text-sm text-muted-foreground">
+      {`Linked to order ${(linkedOrder as { order_number: string | number | null }).order_number ?? ""}`.trim()}
+      {" — counts with an order can't be deleted."}
+    </p>
+  ) : (
     <div className="mb-4 flex justify-end">
       <DeleteRecordButton
         kind="count"
@@ -39,7 +45,7 @@ export default async function CountDetailPage({ params }: { params: Promise<{ id
         }
       />
     </div>
-  ) : null
+  )
 
   if (count.count_version === 2) {
     const location = Array.isArray(count.locations) ? count.locations[0] : count.locations
