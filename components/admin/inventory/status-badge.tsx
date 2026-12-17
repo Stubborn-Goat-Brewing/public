@@ -2,6 +2,7 @@ import { cn } from "@/lib/utils"
 import {
   COUNT_STATUS_LABEL,
   ORDER_STATUS_LABEL,
+  PO_STATUS_LABEL,
   type CountStatus,
   type OrderStatus,
 } from "@/lib/inventory/format"
@@ -9,7 +10,16 @@ import { INVOICE_STATUS_LABEL, type InvoiceStatus } from "@/lib/inventory/invoic
 
 const BASE = "inline-flex items-center rounded-full border px-2 py-0.5 text-xs font-medium whitespace-nowrap"
 
-export function OrderStatusBadge({ status }: { status: OrderStatus }) {
+export function OrderStatusBadge({
+  status,
+  version = 1,
+  partial = false,
+}: {
+  status: OrderStatus
+  version?: number
+  partial?: boolean
+}) {
+  const label = partial ? "Partially received" : (version === 2 ? PO_STATUS_LABEL : ORDER_STATUS_LABEL)[status]
   return (
     <span
       className={cn(
@@ -17,9 +27,10 @@ export function OrderStatusBadge({ status }: { status: OrderStatus }) {
         status === "open" && "border-primary/40 bg-primary/10 text-primary",
         status === "ordered" && "border-accent-foreground/30 bg-accent text-accent-foreground",
         status === "closed" && "border-border bg-muted text-muted-foreground",
+        status === "canceled" && "border-destructive/40 bg-destructive/10 text-destructive",
       )}
     >
-      {ORDER_STATUS_LABEL[status]}
+      {label}
     </span>
   )
 }

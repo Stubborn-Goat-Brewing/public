@@ -8,6 +8,7 @@ import { normalizeVendor, VENDOR_SELECT } from "@/lib/inventory/vendors"
 import { formatDateTime } from "@/lib/inventory/format"
 import { OrderInvoices, type OrderInvoiceRow } from "@/components/admin/inventory/order-invoices"
 import { num, type InvoiceStatus } from "@/lib/inventory/invoices"
+import { SupplierOrder } from "./supplier-order"
 
 export const metadata = {
   title: "Order | Admin",
@@ -24,11 +25,19 @@ export default async function OrderDetailPage({ params }: { params: Promise<{ id
   const { data: order } = await supabase
     .from("purchase_orders")
     .select(
-      "id, order_number, status, location_id, inventory_count_id, notes, created_at, created_by_email, ordering_completed_at, ordering_completed_by_email, closed_at, closed_by_email, updated_at, locations(name), inventory_counts(count_date)",
+      "id, order_number, status, order_version, location_id, inventory_count_id, notes, created_at, created_by_email, ordering_completed_at, ordering_completed_by_email, closed_at, closed_by_email, updated_at, locations(name), inventory_counts(count_date)",
     )
     .eq("id", id)
     .maybeSingle()
   if (!order) notFound()
+
+  if (order.order_version === 2) {
+    return (
+      <AdminShell email={email}>
+        <SupplierOrder id={id} supabase={supabase} />
+      </AdminShell>
+    )
+  }
 
   const [{ data: lines }, { data: products }, { data: invoiceRows }, { data: allVendors }] = await Promise.all([
     supabase
