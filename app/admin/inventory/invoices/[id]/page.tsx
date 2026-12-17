@@ -233,6 +233,8 @@ export default async function InvoicePage({ params }: { params: Promise<{ id: st
     tax: num(invoice.tax),
     deposits: num(invoice.deposits),
     discounts: num(invoice.discounts),
+    freight: num(invoice.freight),
+    credits: num(invoice.credits),
     allocate_discounts: invoice.allocate_discounts ?? true,
     total: num(invoice.total),
     notes: invoice.notes,

@@ -129,6 +129,75 @@ export function allocatedUnitDiscount(
   return Math.round(((invoiceDiscount * amount) / productBase / quantity) * 10000) / 10000
 }
 
+/**
+ * Duplicate-check key for an invoice number. Mirrors the generated column
+ * invoices.invoice_number_norm: lowercase, keep only a-z0-9, then drop zeros
+ * between a leading letter prefix and the first digit ("INV-0042" -> "inv42").
+ */
+export function normalizeInvoiceNumber(invoiceNumber: string | null | undefined): string | null {
+  const compact = (invoiceNumber ?? "").toLowerCase().replace(/[^a-z0-9]/g, "")
+  return compact.replace(/^([a-z]*)0+([0-9])/, "$1$2") || null
+}
+
+export const HEADER_TOLERANCE = 0.05
+
+export interface HeaderReconcileInput {
+  lines: { line_type: InvoiceLineType; amount: number | null }[]
+  tax?: number | null
+  deposits?: number | null
+  freight?: number | null
+  credits?: number | null
+  discounts?: number | null
+  total?: number | null
+}
+
+export interface HeaderReconcile {
+  productLines: number
+  tax: number
+  deposits: number
+  freight: number
+  credits: number
+  discounts: number
+  expected: number
+  /** Invoice total minus expected; null when there's no total to compare against. */
+  diff: number | null
+  /** Same condition as the header_mismatch flag in _invoice_flag_candidates. */
+  mismatch: boolean
+  taxFromLines: boolean
+  depositsFromLines: boolean
+  creditsFromLines: boolean
+}
+
+/**
+ * Lines + tax + deposits + freight − credits − discounts, compared to the
+ * invoice total. Tax, deposit and credit lines replace the matching header
+ * field rather than adding to it; credits always reduce the total regardless
+ * of sign. Mirrors the header_mismatch flag in Postgres.
+ */
+export function reconcileHeader(input: HeaderReconcileInput): HeaderReconcile {
+  const sumOf = (types: InvoiceLineType[]) =>
+    input.lines.filter((l) => types.includes(l.line_type)).reduce((s, l) => s + (l.amount ?? 0), 0)
+  const has = (type: InvoiceLineType) => input.lines.some((l) => l.line_type === type)
+
+  const taxFromLines = has("tax")
+  const depositsFromLines = has("deposit")
+  const creditsFromLines = has("credit")
+
+  const productLines = sumOf(["product", "fee", "other"])
+  const tax = taxFromLines ? sumOf(["tax"]) : (input.tax ?? 0)
+  const deposits = depositsFromLines ? sumOf(["deposit"]) : (input.deposits ?? 0)
+  const freight = input.freight ?? 0
+  const credits = creditsFromLines ? Math.abs(sumOf(["credit"])) : (input.credits ?? 0)
+  const discounts = input.discounts ?? 0
+
+  const expected = Math.round((productLines + tax + deposits + freight - credits - discounts) * 100) / 100
+  const total = input.total
+  const diff = total === null || total === undefined || Number.isNaN(total) ? null : Math.round((total - expected) * 100) / 100
+  const mismatch = diff !== null && input.lines.length > 0 && Math.abs(diff) > HEADER_TOLERANCE
+
+  return { productLines, tax, deposits, freight, credits, discounts, expected, diff, mismatch, taxFromLines, depositsFromLines, creditsFromLines }
+}
+
 /** Percent change from previous to current, or null when either side is missing. */
 export function pctChange(previous: number | null | undefined, current: number | null | undefined): number | null {
   if (previous === null || previous === undefined || current === null || current === undefined || previous === 0) {

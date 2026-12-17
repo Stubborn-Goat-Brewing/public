@@ -43,6 +43,7 @@ import {
   costPerEach,
   formatMoney,
   pctChange,
+  reconcileHeader,
   type InvoiceLine,
   type InvoiceLineType,
   type InvoiceStatus,
@@ -69,6 +70,8 @@ export interface ReviewInvoice {
   tax: number | null
   deposits: number | null
   discounts: number | null
+  freight: number | null
+  credits: number | null
   allocate_discounts: boolean
   total: number | null
   notes: string | null
@@ -285,13 +288,20 @@ export function InvoiceReview({
     const typed = toNum(l.extended_price)
     return valid(typed) ? typed : autoTotal(l)
   }
-  const linesTotal = draft.reduce((sum, l) => sum + (lineTotalOf(l) ?? 0), 0)
-  const hasDepositLines = draft.some((l) => l.line_type === "deposit")
-  const hasTaxLines = draft.some((l) => l.line_type === "tax")
   const headerTax = toNum(header.tax) || 0
-  const tax = hasTaxLines ? 0 : headerTax
-  const deposits = hasDepositLines ? 0 : toNum(header.deposits) || 0
   const invoiceDiscount = Math.max(toNum(header.discounts) || 0, 0)
+  const reconcile = reconcileHeader({
+    lines: draft.map((l) => ({ line_type: l.line_type, amount: lineTotalOf(l) })),
+    tax: headerTax,
+    deposits: toNum(header.deposits) || 0,
+    freight: invoice.freight,
+    credits: invoice.credits,
+    discounts: invoiceDiscount,
+    total: toNum(header.total),
+  })
+  const linesTotal = reconcile.productLines
+  const hasTaxLines = reconcile.taxFromLines
+  const { tax, deposits, freight, credits } = reconcile
   const productBase = draft
     .filter((l) => l.line_type === "product")
     .reduce((sum, l) => sum + Math.max(lineTotalOf(l) ?? 0, 0), 0)
@@ -300,9 +310,8 @@ export function InvoiceReview({
     const discount = toNum(l.unit_discount)
     return sum + (valid(qty) && valid(discount) ? qty * discount : 0)
   }, 0)
-  const expectedTotal = linesTotal + tax + deposits - invoiceDiscount
-  const total = toNum(header.total)
-  const totalDiff = total === null || Number.isNaN(total) ? null : total - expectedTotal
+  const expectedTotal = reconcile.expected
+  const totalDiff = reconcile.diff
   const unmatched = draft.filter((l) => l.line_type === "product" && !l.product_id).length
 
   function buildPayload() {
@@ -515,6 +524,8 @@ export function InvoiceReview({
               <span className="text-muted-foreground">
                 Lines{tax ? " + tax" : ""}
                 {deposits ? " + deposits" : ""}
+                {freight ? " + freight" : ""}
+                {credits ? " − credits" : ""}
                 {invoiceDiscount ? " − invoice discount" : ""}
               </span>
               <span className="tabular-nums text-foreground">{formatMoney(expectedTotal)}</span>
