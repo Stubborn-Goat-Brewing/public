@@ -3,6 +3,7 @@ import { requireAdmin } from "@/lib/admin/guard"
 import { loadStaffNames } from "@/lib/admin/staff-names"
 import { AdminShell } from "@/components/admin/admin-shell"
 import { CountSheet, type CountLine, type CountSheetCount } from "@/components/admin/inventory/count-sheet"
+import { CountV2Page } from "./count-v2-page"
 
 export const metadata = {
   title: "Inventory Count | Admin",
@@ -14,16 +15,42 @@ export const dynamic = "force-dynamic"
 export default async function CountDetailPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params
   if (!/^[0-9a-f-]{36}$/i.test(id)) notFound()
-  const { email, supabase } = await requireAdmin(["inventory.count", "inventory.manage"])
+  const { email, supabase, permissions } = await requireAdmin(["inventory.count", "inventory.manage"])
 
   const { data: count } = await supabase
     .from("inventory_counts")
     .select(
-      "id, location_id, count_date, status, notes, source, created_by_email, submitted_at, submitted_by_email, updated_at, locations(name), purchase_orders(id, order_number)",
+      "id, location_id, count_date, status, notes, source, created_by_email, submitted_at, submitted_by_email, updated_at, count_version, scope, cutoff_at, locations(name), purchase_orders(id, order_number)",
     )
     .eq("id", id)
     .maybeSingle()
   if (!count) notFound()
+
+  if (count.count_version === 2) {
+    const location = Array.isArray(count.locations) ? count.locations[0] : count.locations
+    return (
+      <AdminShell email={email}>
+        <CountV2Page
+          supabase={supabase}
+          countId={id}
+          count={{
+            id: count.id,
+            status: count.status,
+            location_name: (location as { name: string } | null)?.name ?? "—",
+            scope: count.scope === "partial" ? "partial" : "full",
+            cutoff_at: count.cutoff_at,
+            notes: count.notes,
+            created_by_email: count.created_by_email,
+            submitted_at: count.submitted_at,
+            submitted_by_email: count.submitted_by_email,
+          }}
+          updatedAt={count.updated_at}
+          viewerEmail={email}
+          canAdjust={permissions.includes("inventory.adjust")}
+        />
+      </AdminShell>
+    )
+  }
 
   const [{ data: lines }, { data: previous }] = await Promise.all([
     supabase

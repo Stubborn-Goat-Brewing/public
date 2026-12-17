@@ -29,7 +29,7 @@ interface CountSummary {
   status: "draft" | "submitted"
   submitted_at: string | null
   submitted_by_email: string | null
-  inventory_count_lines: { on_hand: number | null }[]
+  inventory_count_lines: { on_hand: number | null; qty_base: number | null }[]
 }
 
 interface OpenOrder {
@@ -48,7 +48,7 @@ export default async function InventoryOverviewPage() {
     supabase.from("locations").select("id, name").eq("is_active", true).order("sort_order"),
     supabase
       .from("inventory_counts")
-      .select("id, location_id, count_date, status, submitted_at, submitted_by_email, inventory_count_lines(on_hand)")
+      .select("id, location_id, count_date, status, submitted_at, submitted_by_email, inventory_count_lines(on_hand, qty_base)")
       .eq("status", "draft"),
     supabase
       .from("inventory_counts")
@@ -102,7 +102,7 @@ export default async function InventoryOverviewPage() {
           {locations.map((location) => {
             const draft = drafts.find((d) => d.location_id === location.id)
             const last = recent.find((c) => c.location_id === location.id)
-            const counted = draft?.inventory_count_lines.filter((l) => l.on_hand !== null).length ?? 0
+            const counted = draft?.inventory_count_lines.filter((l) => l.on_hand !== null || l.qty_base !== null).length ?? 0
             const total = draft?.inventory_count_lines.length ?? 0
 
             return (

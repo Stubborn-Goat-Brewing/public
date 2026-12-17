@@ -13,7 +13,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog"
-import { startInventoryCount } from "@/app/admin/inventory/actions"
+import { startCountV2 } from "@/app/admin/inventory/count-actions"
 import { cn } from "@/lib/utils"
 
 export interface StartableLocation {
@@ -37,7 +37,7 @@ export function StartInventoryButton({ locations }: { locations: StartableLocati
       return
     }
     startTransition(async () => {
-      const result = await startInventoryCount(choice.id)
+      const result = await startCountV2({ locationId: choice.id })
       if (!result?.ok || !result.id) {
         toast.error(result?.error ?? "Could not start the inventory.")
         return
