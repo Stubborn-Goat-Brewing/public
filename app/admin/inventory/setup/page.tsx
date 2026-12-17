@@ -3,6 +3,7 @@ import { AdminShell } from "@/components/admin/admin-shell"
 import { InventoryHeader } from "@/components/admin/inventory/inventory-subnav"
 import { SetupCategories, type SetupCategory, type SetupSubcategory } from "@/components/admin/inventory/setup-categories"
 import { SetupAreas, type SetupArea } from "@/components/admin/inventory/setup-areas"
+import { SetupRoutines, type SetupRoutine } from "@/components/admin/inventory/setup-routines"
 
 export const metadata = {
   title: "Inventory Setup | Admin",
@@ -35,6 +36,13 @@ export default async function InventorySetupPage() {
       supabase.from("bar_products").select("category_id, subcategory_id"),
       supabase.from("item_storage_areas").select("area_id"),
     ])
+  const { data: routines } = await supabase
+    .from("count_routines")
+    .select(
+      "id, location_id, name, routine_type, frequency, weekday, month_day, category_ids, include_perishables, include_stations, critical_only, is_active",
+    )
+    .order("sort_order")
+    .order("name")
 
   const tally = <K,>(keys: (K | null | undefined)[]) => {
     const m = new Map<K, number>()
@@ -61,7 +69,7 @@ export default async function InventorySetupPage() {
     <AdminShell email={email}>
       <InventoryHeader
         title="Inventory setup"
-        description="Categories decide each new item's defaults and how often it's counted. Storage areas set the order counts walk through each site."
+        description="Categories decide each new item's defaults and how often it's counted. Storage areas set the order counts walk through each site. Routines schedule checks and counts."
       />
       <div className="grid gap-10 xl:grid-cols-2">
         <section aria-labelledby="categories-heading" className="flex flex-col gap-3">
@@ -85,6 +93,22 @@ export default async function InventorySetupPage() {
             </p>
           </div>
           <SetupAreas locations={(locations ?? []) as { id: number; name: string }[]} areas={setupAreas} />
+        </section>
+        <section id="routines" aria-labelledby="routines-heading" className="flex scroll-mt-24 flex-col gap-3 xl:col-span-2">
+          <div>
+            <h2 id="routines-heading" className="text-lg font-semibold text-foreground">
+              Routines
+            </h2>
+            <p className="text-pretty text-sm leading-relaxed text-muted-foreground">
+              Scheduled quick checks and counts. Each one shows up on Checklists when it&apos;s due and stays overdue
+              until someone finishes it.
+            </p>
+          </div>
+          <SetupRoutines
+            locations={(locations ?? []) as { id: number; name: string }[]}
+            routines={(routines ?? []) as SetupRoutine[]}
+            categories={(cats ?? []).filter((c) => c.is_active).map((c) => ({ id: c.id as number, name: c.name as string }))}
+          />
         </section>
       </div>
     </AdminShell>

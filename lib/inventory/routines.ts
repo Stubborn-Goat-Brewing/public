@@ -1,0 +1,42 @@
+export const ROUTINE_TYPES = ["check", "count"] as const
+export type RoutineType = (typeof ROUTINE_TYPES)[number]
+export const ROUTINE_TYPE_LABELS: Record<RoutineType, string> = {
+  check: "Quick check (OK / low / out)",
+  count: "Full count",
+}
+
+export const CHECK_STATUSES = ["ok", "low", "out", "issue"] as const
+export type CheckStatus = (typeof CHECK_STATUSES)[number]
+export const CHECK_STATUS_LABELS: Record<CheckStatus, string> = { ok: "OK", low: "Low", out: "Out", issue: "Issue" }
+
+/** Matches Postgres `extract(dow)`: 0 = Sunday. */
+export const WEEKDAY_LABELS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"] as const
+
+export interface RoutineSchedule {
+  frequency: "daily" | "weekly" | "monthly"
+  weekday: number | null
+  month_day: number | null
+}
+
+export function describeSchedule(r: RoutineSchedule) {
+  if (r.frequency === "daily") return "Every day"
+  if (r.frequency === "weekly") return `Every ${WEEKDAY_LABELS[r.weekday ?? 1]}`
+  const d = r.month_day ?? 1
+  const suffix = d % 10 === 1 && d !== 11 ? "st" : d % 10 === 2 && d !== 12 ? "nd" : d % 10 === 3 && d !== 13 ? "rd" : "th"
+  return `Monthly on the ${d}${suffix}`
+}
+
+/** Today's date in the bar's time zone, as YYYY-MM-DD. */
+export function todayInBarTz(now = new Date()) {
+  return new Intl.DateTimeFormat("en-CA", { timeZone: "America/New_York" }).format(now)
+}
+
+export function formatDueDate(iso: string) {
+  const [y, m, d] = iso.split("-").map(Number)
+  return new Date(Date.UTC(y, m - 1, d)).toLocaleDateString("en-US", {
+    weekday: "short",
+    month: "short",
+    day: "numeric",
+    timeZone: "UTC",
+  })
+}
