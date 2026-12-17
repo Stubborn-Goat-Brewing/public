@@ -59,6 +59,28 @@ export const INVOICE_LINE_TYPE_LABEL: Record<InvoiceLineType, string> = {
 
 export const INVOICE_MAX_BYTES = 20 * 1024 * 1024
 
+/** MIME types accepted as extra invoice pages, mapped to the stored file extension. */
+export const INVOICE_FILE_TYPES = {
+  "application/pdf": "pdf",
+  "image/jpeg": "jpg",
+  "image/png": "png",
+  "image/webp": "webp",
+  "image/heic": "heic",
+  "image/heif": "heif",
+} as const
+
+export function invoiceFileMime(file: { type: string; name: string }): keyof typeof INVOICE_FILE_TYPES | null {
+  if (file.type in INVOICE_FILE_TYPES) return file.type as keyof typeof INVOICE_FILE_TYPES
+  const ext = file.name.split(".").pop()?.toLowerCase()
+  if (ext === "pdf") return "application/pdf"
+  if (ext === "jpg" || ext === "jpeg") return "image/jpeg"
+  if (ext === "png") return "image/png"
+  if (ext === "webp") return "image/webp"
+  if (ext === "heic") return "image/heic"
+  if (ext === "heif") return "image/heif"
+  return null
+}
+
 export interface InvoiceLine {
   id: string
   line_no: number

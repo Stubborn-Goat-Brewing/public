@@ -6,7 +6,12 @@ import {
   type CountStatus,
   type OrderStatus,
 } from "@/lib/inventory/format"
-import { INVOICE_STATUS_LABEL, type InvoiceStatus } from "@/lib/inventory/invoices"
+import {
+  INVOICE_STATUS_LABEL,
+  PAYMENT_STATUS_LABEL,
+  type InvoiceStatus,
+  type PaymentStatus,
+} from "@/lib/inventory/invoices"
 
 const BASE = "inline-flex items-center rounded-full border px-2 py-0.5 text-xs font-medium whitespace-nowrap"
 
@@ -62,6 +67,26 @@ export function InvoiceStatusBadge({ status }: { status: InvoiceStatus }) {
       )}
     >
       {INVOICE_STATUS_LABEL[status]}
+    </span>
+  )
+}
+
+export function PaymentStatusBadge({ status, overdue = false }: { status: PaymentStatus; overdue?: boolean }) {
+  return (
+    <span
+      className={cn(
+        BASE,
+        overdue
+          ? "border-destructive/40 bg-destructive/10 text-destructive"
+          : [
+              status === "unpaid" && "border-border bg-transparent text-foreground",
+              (status === "scheduled" || status === "partially_paid") && "border-primary/40 bg-primary/10 text-primary",
+              status === "paid" && "border-accent-foreground/30 bg-accent text-accent-foreground",
+              status === "void" && "border-border bg-muted text-muted-foreground line-through",
+            ],
+      )}
+    >
+      {overdue ? `${PAYMENT_STATUS_LABEL[status]}, overdue` : PAYMENT_STATUS_LABEL[status]}
     </span>
   )
 }

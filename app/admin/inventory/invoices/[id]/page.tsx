@@ -12,6 +12,7 @@ import {
   type InvoicePayment,
   type OrderRef,
 } from "@/components/admin/inventory/invoice-controls"
+import { InvoiceFiles, type InvoiceFileRow } from "@/components/admin/inventory/invoice-files"
 import { hasAny } from "@/lib/admin/permissions"
 import { formatDateTime } from "@/lib/inventory/format"
 import { num, type InvoiceLine, type InvoiceStatus, type PaymentStatus } from "@/lib/inventory/invoices"
@@ -37,7 +38,7 @@ export default async function InvoicePage({ params }: { params: Promise<{ id: st
     .maybeSingle()
   if (!invoice) notFound()
 
-  const [{ data: links }, { data: flags }, { data: payments }, { data: matchRows }, { data: candidates }] = await Promise.all([
+  const [{ data: links }, { data: flags }, { data: payments }, { data: matchRows }, { data: candidates }, { data: fileRows }] = await Promise.all([
     supabase
       .from("invoice_purchase_orders")
       .select("purchase_order_id, purchase_orders(order_number, status)")
@@ -64,7 +65,26 @@ export default async function InvoicePage({ params }: { params: Promise<{ id: st
       .neq("status", "canceled")
       .order("order_number", { ascending: false })
       .limit(30),
+    supabase
+      .from("invoice_files")
+      .select("id, path, name, size, mime")
+      .eq("invoice_id", id)
+      .order("page_order")
+      .order("created_at"),
   ])
+  const filePaths = (fileRows ?? []).map((f) => f.path as string)
+  const { data: signedFiles } = filePaths.length
+    ? await supabase.storage.from("invoices").createSignedUrls(filePaths, 60 * 60)
+    : { data: [] as { path: string | null; signedUrl: string }[] }
+  const urlByPath = new Map((signedFiles ?? []).map((s) => [s.path, s.signedUrl]))
+  const files: InvoiceFileRow[] = (fileRows ?? []).map((f) => ({
+    id: f.id,
+    name: f.name,
+    size: f.size,
+    mime: f.mime,
+    url: urlByPath.get(f.path) ?? null,
+    isOriginal: f.path === invoice.file_path,
+  }))
   const linkedOrders: OrderRef[] = (links ?? []).map((l) => {
     const po = (Array.isArray(l.purchase_orders) ? l.purchase_orders[0] : l.purchase_orders) as {
       order_number: number
@@ -147,6 +167,12 @@ export default async function InvoicePage({ params }: { params: Promise<{ id: st
   ])
 
   const controls = (
+    <>
+    <InvoiceFiles
+      invoiceId={invoice.id}
+      files={files}
+      editable={invoice.status !== "approved" && !invoice.voided_at}
+    />
     <InvoiceControls
       invoice={{
         id: invoice.id,
@@ -195,6 +221,7 @@ export default async function InvoicePage({ params }: { params: Promise<{ id: st
       }))}
       canPay={hasAny(permissions, "invoices.pay")}
     />
+    </>
   )
 
   const reviewInvoice: ReviewInvoice = {

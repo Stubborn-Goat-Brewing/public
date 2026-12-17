@@ -2,6 +2,8 @@ import Link from "next/link"
 import { FileText } from "lucide-react"
 import { InvoiceStatusBadge } from "./status-badge"
 import { InvoiceUploadDialog, type VendorOption } from "./invoice-upload-dialog"
+import { InvoiceManualDialog } from "./invoice-manual-dialog"
+import { InvoiceAttachDialog, type AttachableInvoice } from "./invoice-attach-dialog"
 import { formatCountDate } from "@/lib/inventory/format"
 import { formatMoney, type InvoiceStatus } from "@/lib/inventory/invoices"
 
@@ -11,7 +13,7 @@ export interface OrderInvoiceRow {
   invoice_number: string | null
   invoice_date: string | null
   total: number | null
-  file_name: string
+  file_name: string | null
   vendor_name: string
 }
 
@@ -20,11 +22,13 @@ export function OrderInvoices({
   invoices,
   orderVendors,
   vendors,
+  attachable = [],
 }: {
   orderId: string
   invoices: OrderInvoiceRow[]
   orderVendors: VendorOption[]
   vendors: VendorOption[]
+  attachable?: AttachableInvoice[]
 }) {
   const vendorsWithInvoice = new Set(invoices.map((i) => i.vendor_name))
   const missing = orderVendors.filter((v) => !vendorsWithInvoice.has(v.name))
@@ -40,7 +44,11 @@ export function OrderInvoices({
             Upload each vendor&apos;s invoice when it arrives. Approved invoices record what you paid per product.
           </p>
         </div>
-        <InvoiceUploadDialog orderId={orderId} orderVendors={orderVendors} vendors={vendors} />
+        <div className="flex flex-wrap gap-2">
+          <InvoiceAttachDialog orderId={orderId} invoices={attachable} />
+          <InvoiceManualDialog orderId={orderId} orderVendors={orderVendors} vendors={vendors} />
+          <InvoiceUploadDialog orderId={orderId} orderVendors={orderVendors} vendors={vendors} />
+        </div>
       </div>
 
       {invoices.length === 0 ? (
@@ -59,7 +67,7 @@ export function OrderInvoices({
                 <span className="min-w-0 flex-1">
                   <span className="block font-medium text-foreground">{invoice.vendor_name}</span>
                   <span className="block truncate text-xs text-muted-foreground">
-                    {invoice.invoice_number ? `#${invoice.invoice_number}` : invoice.file_name}
+                    {invoice.invoice_number ? `#${invoice.invoice_number}` : (invoice.file_name ?? "No number")}
                     {invoice.invoice_date ? ` · ${formatCountDate(invoice.invoice_date)}` : ""}
                   </span>
                 </span>

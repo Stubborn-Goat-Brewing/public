@@ -7,8 +7,8 @@ import {
   type PoProduct,
   type PoReceipt,
 } from "@/components/admin/inventory/supplier-order-view"
-import { OrderInvoices, type OrderInvoiceRow } from "@/components/admin/inventory/order-invoices"
-import { num, type InvoiceStatus } from "@/lib/inventory/invoices"
+import { OrderInvoices } from "@/components/admin/inventory/order-invoices"
+import { loadOrderInvoices } from "@/lib/inventory/order-invoices"
 import type { OrderStatus } from "@/lib/inventory/format"
 
 const PRODUCT_SELECT = "id, brand, name, container_size, base_unit, is_perishable, item_units(id, name, factor, is_purchase_unit)"
@@ -50,7 +50,7 @@ export async function SupplierOrder({ id, supabase }: { id: string; supabase: Ad
     .maybeSingle()
   if (!order) notFound()
 
-  const [{ data: lineRows }, { data: statusRows }, { data: receiptRows }, { data: areaRows }, { data: stocked }, { data: invoiceRows }, { data: allVendors }] =
+  const [{ data: lineRows }, { data: statusRows }, { data: receiptRows }, { data: areaRows }, { data: stocked }, { data: allVendors }] =
     await Promise.all([
       supabase
         .from("purchase_order_lines")
@@ -87,11 +87,6 @@ export async function SupplierOrder({ id, supabase }: { id: string; supabase: Ad
             .order("brand")
             .order("name")
         : Promise.resolve({ data: [] as ProductRow[] }),
-      supabase
-        .from("invoices")
-        .select("id, status, invoice_number, invoice_date, total, file_name, vendors(name)")
-        .eq("purchase_order_id", id)
-        .order("created_at"),
       supabase.from("vendors").select("id, name").order("name"),
     ])
 
@@ -166,18 +161,7 @@ export async function SupplierOrder({ id, supabase }: { id: string; supabase: Ad
 
   const vendor = (Array.isArray(order.vendors) ? order.vendors[0] : order.vendors) as { name: string } | null
   const location = (Array.isArray(order.locations) ? order.locations[0] : order.locations) as { name: string } | null
-  const invoices: OrderInvoiceRow[] = (invoiceRows ?? []).map((i) => {
-    const v = (Array.isArray(i.vendors) ? i.vendors[0] : i.vendors) as { name: string } | null
-    return {
-      id: i.id,
-      status: i.status as InvoiceStatus,
-      invoice_number: i.invoice_number,
-      invoice_date: i.invoice_date,
-      total: num(i.total),
-      file_name: i.file_name,
-      vendor_name: v?.name ?? "Vendor",
-    }
-  })
+  const { invoices, attachable } = await loadOrderInvoices(supabase, id, order.vendor_id ? [order.vendor_id] : [])
 
   return (
     <>
@@ -208,6 +192,7 @@ export async function SupplierOrder({ id, supabase }: { id: string; supabase: Ad
         <OrderInvoices
           orderId={order.id}
           invoices={invoices}
+          attachable={attachable}
           orderVendors={order.vendor_id && vendor ? [{ id: order.vendor_id, name: vendor.name }] : []}
           vendors={(allVendors ?? []) as { id: string; name: string }[]}
         />
