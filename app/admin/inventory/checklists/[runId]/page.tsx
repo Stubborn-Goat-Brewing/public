@@ -21,6 +21,7 @@ interface RunRow {
   due_on: string
   completed_at: string | null
   completed_by_email: string | null
+  skipped_at: string | null
   routine: (RoutineSchedule & { name: string; routine_type: "check" | "count"; location_id: number }) | null
 }
 
@@ -32,12 +33,12 @@ export default async function ChecklistRunPage({ params }: { params: Promise<{ r
   const { data: runData } = await supabase
     .from("routine_runs")
     .select(
-      "id, due_on, completed_at, completed_by_email, routine:count_routines(name, routine_type, frequency, weekday, month_day, location_id)",
+      "id, due_on, completed_at, completed_by_email, skipped_at, routine:count_routines(name, routine_type, frequency, weekday, month_day, location_id)",
     )
     .eq("id", runId)
     .maybeSingle()
   const run = runData as unknown as RunRow | null
-  if (!run?.routine || run.routine.routine_type !== "check") notFound()
+  if (!run?.routine || run.routine.routine_type !== "check" || run.skipped_at) notFound()
 
   const [{ data: list }, { data: results }, { data: location }] = await Promise.all([
     supabase.rpc("routine_check_list", { p_run_id: runId }),
@@ -105,7 +106,7 @@ export default async function ChecklistRunPage({ params }: { params: Promise<{ r
               description={
                 done
                   ? "This checklist and its results will be removed. If it was for the current period, a fresh one will appear on the Checklists screen. This cannot be undone."
-                  : "This checklist will be removed. If it was for the current period, a fresh one will appear on the Checklists screen. This cannot be undone."
+                  : "This checklist will be removed and won't come back for this period. The routine keeps its schedule."
               }
             />
           ) : null

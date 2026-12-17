@@ -20,6 +20,7 @@ interface RunRow {
   completed_at: string | null
   completed_by_email: string | null
   count_id: string | null
+  skipped_at: string | null
   routine: (RoutineSchedule & { id: string; name: string; routine_type: "check" | "count"; location_id: number; is_active: boolean }) | null
   count: { status: string } | null
 }
@@ -39,13 +40,13 @@ export default async function ChecklistsPage() {
   const { data: runs } = await supabase
     .from("routine_runs")
     .select(
-      "id, due_on, completed_at, completed_by_email, count_id, routine:count_routines(id, name, routine_type, frequency, weekday, month_day, location_id, is_active), count:inventory_counts!routine_runs_count_id_fkey(status)",
+      "id, due_on, completed_at, completed_by_email, count_id, skipped_at, routine:count_routines(id, name, routine_type, frequency, weekday, month_day, location_id, is_active), count:inventory_counts!routine_runs_count_id_fkey(status)",
     )
     .gte("due_on", since)
     .order("due_on", { ascending: false })
     .limit(500)
 
-  const rows = ((runs ?? []) as unknown as RunRow[]).filter((r) => r.routine)
+  const rows = ((runs ?? []) as unknown as RunRow[]).filter((r) => r.routine && !r.skipped_at)
   const latestDue = new Map<string, string>()
   for (const r of rows) {
     const key = r.routine!.id
@@ -102,6 +103,7 @@ export default async function ChecklistsPage() {
                 open={open}
                 done={done}
                 canRun={canRun}
+                canDelete={canManage}
                 emptyHint={
                   canManage
                     ? "Nothing due. Add routines in Setup to schedule checks and counts."

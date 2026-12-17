@@ -37,10 +37,14 @@ export function DeleteRecordButton({
   kind,
   id,
   description,
+  stayOnPage = false,
+  label,
 }: {
   kind: keyof typeof KINDS
   id: string
   description: string
+  stayOnPage?: boolean
+  label?: string
 }) {
   const config = KINDS[kind]
   const router = useRouter()
@@ -56,14 +60,15 @@ export function DeleteRecordButton({
       }
       setOpen(false)
       toast.success(config.success)
-      router.push(config.redirect)
+      if (stayOnPage) router.refresh()
+      else router.push(config.redirect)
     })
   }
 
   return (
     <AlertDialog open={open} onOpenChange={(next) => !pending && setOpen(next)}>
       <AlertDialogTrigger asChild>
-        <Button variant="outline" size="sm" className="text-destructive hover:text-destructive">
+        <Button variant="outline" size="sm" className="text-destructive hover:text-destructive" aria-label={label}>
           <Trash2 className="size-4" aria-hidden />
           Delete
         </Button>

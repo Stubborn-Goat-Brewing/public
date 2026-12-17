@@ -8,6 +8,7 @@ import { toast } from "sonner"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { startRoutineCount } from "@/app/admin/inventory/routine-actions"
+import { DeleteRecordButton } from "@/components/admin/inventory/delete-record-button"
 import { formatDueDate } from "@/lib/inventory/routines"
 
 export interface RunCard {
@@ -28,11 +29,13 @@ export function RoutineRunList({
   open,
   done,
   canRun,
+  canDelete,
   emptyHint,
 }: {
   open: RunCard[]
   done: RunCard[]
   canRun: boolean
+  canDelete: boolean
   emptyHint: string
 }) {
   return (
@@ -59,7 +62,18 @@ export function RoutineRunList({
                   </p>
                 </div>
               </div>
-              {canRun ? <RunAction run={run} /> : null}
+              <div className="flex items-center gap-2 self-start sm:self-auto">
+                {canDelete && !run.countId ? (
+                  <DeleteRecordButton
+                    kind="checklist"
+                    id={run.id}
+                    stayOnPage
+                    label={`Delete ${run.name}, due ${formatDueDate(run.dueOn)}`}
+                    description={`"${run.name}" due ${formatDueDate(run.dueOn)} will be removed from the list and won't come back for this period. The routine keeps its schedule.`}
+                  />
+                ) : null}
+                {canRun ? <RunAction run={run} /> : null}
+              </div>
             </li>
           ))}
         </ul>
