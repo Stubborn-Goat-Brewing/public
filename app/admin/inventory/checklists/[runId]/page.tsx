@@ -6,6 +6,7 @@ import { COUNTS_VIEW, hasAny } from "@/lib/admin/permissions"
 import { AdminShell } from "@/components/admin/admin-shell"
 import { InventoryHeader } from "@/components/admin/inventory/inventory-subnav"
 import { ChecklistRunner, type ChecklistItem } from "@/components/admin/inventory/checklist-runner"
+import { DeleteRecordButton } from "@/components/admin/inventory/delete-record-button"
 import { describeSchedule, formatDueDate, type CheckStatus, type RoutineSchedule } from "@/lib/inventory/routines"
 
 export const metadata = {
@@ -96,6 +97,19 @@ export default async function ChecklistRunPage({ params }: { params: Promise<{ r
       </Link>
       <InventoryHeader
         title={run.routine.name}
+        actions={
+          hasAny(permissions, "inventory.manage") ? (
+            <DeleteRecordButton
+              kind="checklist"
+              id={run.id}
+              description={
+                done
+                  ? "This checklist and its results will be removed. If it was for the current period, a fresh one will appear on the Checklists screen. This cannot be undone."
+                  : "This checklist will be removed. If it was for the current period, a fresh one will appear on the Checklists screen. This cannot be undone."
+              }
+            />
+          ) : null
+        }
         description={
           <>
             {location?.name} · {describeSchedule(run.routine)} · due {formatDueDate(run.due_on)}

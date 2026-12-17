@@ -3,6 +3,7 @@ import { requireAdmin } from "@/lib/admin/guard"
 import { loadStaffNames } from "@/lib/admin/staff-names"
 import { AdminShell } from "@/components/admin/admin-shell"
 import { CountSheet, type CountLine, type CountSheetCount } from "@/components/admin/inventory/count-sheet"
+import { DeleteRecordButton } from "@/components/admin/inventory/delete-record-button"
 import { CountV2Page } from "./count-v2-page"
 
 export const metadata = {
@@ -26,10 +27,25 @@ export default async function CountDetailPage({ params }: { params: Promise<{ id
     .maybeSingle()
   if (!count) notFound()
 
+  const deleteBar = permissions.includes("inventory.manage") ? (
+    <div className="mb-4 flex justify-end">
+      <DeleteRecordButton
+        kind="count"
+        id={count.id}
+        description={
+          count.status === "draft"
+            ? "This draft and everything entered on it will be removed. This cannot be undone."
+            : "This count and the stock adjustments it made will be removed, so stock levels return to what they were before it was finalized. A scheduled count it completed will reopen. This cannot be undone."
+        }
+      />
+    </div>
+  ) : null
+
   if (count.count_version === 2) {
     const location = Array.isArray(count.locations) ? count.locations[0] : count.locations
     return (
       <AdminShell email={email}>
+        {deleteBar}
         <CountV2Page
           supabase={supabase}
           countId={id}
@@ -108,6 +124,7 @@ export default async function CountDetailPage({ params }: { params: Promise<{ id
 
   return (
     <AdminShell email={email}>
+      {deleteBar}
       <CountSheet key={`${count.status}-${count.updated_at}`} count={sheetCount} lines={sheetLines} />
     </AdminShell>
   )

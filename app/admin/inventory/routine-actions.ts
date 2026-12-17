@@ -136,3 +136,15 @@ export async function startRoutineCount(input: unknown): Promise<Result> {
   revalidatePath("/admin/inventory", "layout")
   return { ok: true, id: data as string }
 }
+
+export async function deleteChecklistRun(runId: unknown): Promise<Result> {
+  const session = await getAdminSession()
+  if (!session || !hasAny(session.permissions, "inventory.manage")) return DENIED
+  const parsed = z.string().uuid().safeParse(runId)
+  if (!parsed.success) return invalid(parsed.error)
+  const { error } = await session.supabase.rpc("delete_routine_run", { p_run_id: parsed.data })
+  if (error) return { ok: false, error: error.message }
+  revalidatePath(CHECKLISTS_PATH)
+  revalidatePath("/admin/inventory")
+  return { ok: true }
+}

@@ -3,6 +3,7 @@
 import { revalidatePath } from "next/cache"
 import { z } from "zod"
 import { getAdminSession } from "@/lib/admin/guard"
+import { hasAny } from "@/lib/admin/permissions"
 import { BASE_UNITS, entryToBase, isBaseUnit, UnitConversionError, type BaseUnit, type CountEntry } from "@/lib/inventory/units"
 
 type Result = { ok: boolean; error?: string; id?: string; version?: number; qtyBase?: number | null; conflict?: boolean }
@@ -175,4 +176,15 @@ export async function finalizeCountV2(input: unknown): Promise<Result & { adjust
   if (error) return { ok: false, error: error.message }
   revalidate(parsed.data.countId)
   return { ok: true, adjustments: (data as { adjustments: number } | null)?.adjustments ?? 0 }
+}
+
+export async function deleteCount(countId: unknown): Promise<Result> {
+  const session = await getAdminSession()
+  if (!session || !hasAny(session.permissions, "inventory.manage")) return UNAUTHORIZED
+  const parsed = uuid.safeParse(countId)
+  if (!parsed.success) return invalid(parsed)
+  const { error } = await session.supabase.rpc("delete_count", { p_count_id: parsed.data })
+  if (error) return { ok: false, error: error.message }
+  revalidatePath("/admin/inventory", "layout")
+  return { ok: true }
 }
