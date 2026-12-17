@@ -4,6 +4,7 @@ import { requireAdmin } from "@/lib/admin/guard"
 import { loadStaffNames } from "@/lib/admin/staff-names"
 import { AdminShell } from "@/components/admin/admin-shell"
 import { InventoryHeader } from "@/components/admin/inventory/inventory-subnav"
+import { InventoryAlerts } from "@/components/admin/inventory/inventory-alerts"
 import { StartInventoryButton } from "@/components/admin/inventory/start-count-button"
 import { OrderStatusBadge } from "@/components/admin/inventory/status-badge"
 import { Button } from "@/components/ui/button"
@@ -42,7 +43,7 @@ interface OpenOrder {
 }
 
 export default async function InventoryOverviewPage() {
-  const { email, supabase } = await requireAdmin(["inventory.count", "inventory.manage", "orders.manage"])
+  const { email, supabase, permissions } = await requireAdmin(["inventory.count", "inventory.manage", "orders.manage"])
 
   const [locationsRes, draftsRes, recentRes, ordersRes] = await Promise.all([
     supabase.from("locations").select("id, name").eq("is_active", true).order("sort_order"),
@@ -93,6 +94,8 @@ export default async function InventoryOverviewPage() {
           Could not load inventory: {loadError.message}
         </p>
       ) : null}
+
+      <InventoryAlerts supabase={supabase} permissions={permissions} />
 
       <section aria-labelledby="locations-heading" className="mb-10">
         <h2 id="locations-heading" className="sr-only">
