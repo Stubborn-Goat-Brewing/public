@@ -6,8 +6,15 @@ import { AdminShell } from "@/components/admin/admin-shell"
 import { InventoryHeader } from "@/components/admin/inventory/inventory-subnav"
 import { InvoiceStatusBadge } from "@/components/admin/inventory/status-badge"
 import { InvoiceReview, type ProductOption, type ReviewInvoice } from "@/components/admin/inventory/invoice-review"
+import {
+  InvoiceControls,
+  type InvoiceFlag,
+  type InvoicePayment,
+  type OrderRef,
+} from "@/components/admin/inventory/invoice-controls"
+import { hasAny } from "@/lib/admin/permissions"
 import { formatDateTime } from "@/lib/inventory/format"
-import { num, type InvoiceLine, type InvoiceStatus } from "@/lib/inventory/invoices"
+import { num, type InvoiceLine, type InvoiceStatus, type PaymentStatus } from "@/lib/inventory/invoices"
 
 export const metadata = {
   title: "Invoice | Admin",
@@ -19,16 +26,53 @@ export const dynamic = "force-dynamic"
 export default async function InvoicePage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params
   if (!/^[0-9a-f-]{36}$/i.test(id)) notFound()
-  const { email, supabase } = await requireAdmin("orders.manage")
+  const { email, supabase, permissions } = await requireAdmin("orders.manage")
 
   const { data: invoice } = await supabase
     .from("invoices")
     .select(
-      "id, status, vendor_id, purchase_order_id, invoice_number, invoice_date, subtotal, tax, deposits, discounts, allocate_discounts, total, file_path, file_name, notes, extraction_error, extraction_model, extracted_at, uploaded_by_email, created_at, approved_at, approved_by_email, updated_at, vendors(name), purchase_orders(order_number)",
+      "id, status, vendor_id, purchase_order_id, invoice_number, invoice_date, subtotal, tax, deposits, discounts, allocate_discounts, total, file_path, file_name, notes, extraction_error, extraction_model, extracted_at, uploaded_by_email, created_at, approved_at, approved_by_email, updated_at, due_date, freight, credits, match_tolerance_pct, match_tolerance_abs, payment_status, amount_paid, dispute_reason, voided_at, void_reason, vendors(name), purchase_orders(order_number)",
     )
     .eq("id", id)
     .maybeSingle()
   if (!invoice) notFound()
+
+  const [{ data: links }, { data: flags }, { data: payments }, { data: matchRows }, { data: candidates }] = await Promise.all([
+    supabase
+      .from("invoice_purchase_orders")
+      .select("purchase_order_id, purchase_orders(order_number, status)")
+      .eq("invoice_id", id),
+    supabase
+      .from("invoice_flags")
+      .select("id, kind, detail, status, resolution_note, resolved_by_email, resolved_at, created_at")
+      .eq("invoice_id", id)
+      .order("created_at"),
+    supabase
+      .from("invoice_payments")
+      .select("id, amount, paid_on, method, reference, notes, created_by_email")
+      .eq("invoice_id", id)
+      .order("paid_on")
+      .order("created_at"),
+    supabase
+      .from("invoice_match")
+      .select("po_line_id, order_number, product_label, ordered_base, received_base, damaged_base, invoiced_base_this, invoiced_base")
+      .eq("invoice_id", id),
+    supabase
+      .from("purchase_orders")
+      .select("id, order_number, status")
+      .eq("vendor_id", invoice.vendor_id)
+      .neq("status", "canceled")
+      .order("order_number", { ascending: false })
+      .limit(30),
+  ])
+  const linkedOrders: OrderRef[] = (links ?? []).map((l) => {
+    const po = (Array.isArray(l.purchase_orders) ? l.purchase_orders[0] : l.purchase_orders) as {
+      order_number: number
+      status: string
+    } | null
+    return { id: l.purchase_order_id as string, order_number: po?.order_number ?? 0, status: po?.status ?? "" }
+  })
+  const linkedIds = linkedOrders.map((o) => o.id)
 
   const [{ data: lines }, { data: vendorItems }, { data: products }, { data: history }, { data: orderLines }, signed] =
     await Promise.all([
@@ -52,13 +96,15 @@ export default async function InvoicePage({ params }: { params: Promise<{ id: st
         .neq("invoice_id", id)
         .order("invoice_date", { ascending: false })
         .limit(2000),
-      invoice.purchase_order_id
+      linkedIds.length
         ? supabase
             .from("purchase_order_lines")
             .select("id, product_id, received_qty, ordered_qty")
-            .eq("purchase_order_id", invoice.purchase_order_id)
+            .in("purchase_order_id", linkedIds)
         : Promise.resolve({ data: [] as { id: string; product_id: string; received_qty: number | null; ordered_qty: number | null }[] }),
-      supabase.storage.from("invoices").createSignedUrl(invoice.file_path, 60 * 60),
+      invoice.file_path
+        ? supabase.storage.from("invoices").createSignedUrl(invoice.file_path, 60 * 60)
+        : Promise.resolve({ data: null }),
     ])
 
   const codeByProduct = new Map((vendorItems ?? []).map((v) => [v.product_id as string, v.vendor_item_code as string | null]))
@@ -93,7 +139,63 @@ export default async function InvoicePage({ params }: { params: Promise<{ id: st
   const order = (Array.isArray(invoice.purchase_orders) ? invoice.purchase_orders[0] : invoice.purchase_orders) as {
     order_number: number
   } | null
-  const nameOf = await loadStaffNames(supabase, [invoice.uploaded_by_email, invoice.approved_by_email])
+  const nameOf = await loadStaffNames(supabase, [
+    invoice.uploaded_by_email,
+    invoice.approved_by_email,
+    ...(flags ?? []).map((f) => f.resolved_by_email),
+    ...(payments ?? []).map((p) => p.created_by_email),
+  ])
+
+  const controls = (
+    <InvoiceControls
+      invoice={{
+        id: invoice.id,
+        status: invoice.status as InvoiceStatus,
+        total: num(invoice.total),
+        due_date: invoice.due_date,
+        freight: num(invoice.freight),
+        credits: num(invoice.credits),
+        match_tolerance_pct: num(invoice.match_tolerance_pct),
+        match_tolerance_abs: num(invoice.match_tolerance_abs),
+        payment_status: (invoice.payment_status ?? "unpaid") as PaymentStatus,
+        amount_paid: num(invoice.amount_paid) ?? 0,
+        dispute_reason: invoice.dispute_reason,
+        voided_at: invoice.voided_at,
+        void_reason: invoice.void_reason,
+      }}
+      linkedOrders={linkedOrders}
+      candidateOrders={(candidates ?? []) as OrderRef[]}
+      flags={(flags ?? []).map((f) => ({
+        id: f.id,
+        kind: f.kind,
+        detail: f.detail,
+        status: f.status as InvoiceFlag["status"],
+        resolution_note: f.resolution_note,
+        resolved_by: f.resolved_by_email ? (nameOf(f.resolved_by_email) ?? null) : null,
+        resolved_at: f.resolved_at,
+      }))}
+      payments={(payments ?? []).map((p) => ({
+        id: p.id,
+        amount: num(p.amount) ?? 0,
+        paid_on: p.paid_on,
+        method: p.method as InvoicePayment["method"],
+        reference: p.reference,
+        notes: p.notes,
+        by: p.created_by_email ? (nameOf(p.created_by_email) ?? null) : null,
+      }))}
+      matchRows={(matchRows ?? []).map((r) => ({
+        po_line_id: r.po_line_id,
+        order_number: r.order_number,
+        product_label: r.product_label,
+        ordered_base: num(r.ordered_base) ?? 0,
+        received_base: num(r.received_base) ?? 0,
+        damaged_base: num(r.damaged_base) ?? 0,
+        invoiced_base_this: num(r.invoiced_base_this) ?? 0,
+        invoiced_base: num(r.invoiced_base) ?? 0,
+      }))}
+      canPay={hasAny(permissions, "invoices.pay")}
+    />
+  )
 
   const reviewInvoice: ReviewInvoice = {
     id: invoice.id,
@@ -157,7 +259,8 @@ export default async function InvoicePage({ params }: { params: Promise<{ id: st
         lastPrice={lastPrice}
         received={received}
         pdfUrl={signed.data?.signedUrl ?? null}
-        fileName={invoice.file_name}
+        fileName={invoice.file_name ?? "Invoice"}
+        controls={controls}
       />
     </AdminShell>
   )

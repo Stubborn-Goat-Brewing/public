@@ -147,11 +147,19 @@ export async function saveInvoiceReview(input: unknown): Promise<Result> {
     return { ok: false, error: "Only invoices waiting for review can be edited." }
   }
 
-  // Order-line links are derived here rather than trusted from the client.
-  const { data: orderLines } = invoice.purchase_order_id
-    ? await supabase.from("purchase_order_lines").select("id, product_id").eq("purchase_order_id", invoice.purchase_order_id)
+  // Order-line links are derived here rather than trusted from the client, across every linked order.
+  const { data: links } = await supabase
+    .from("invoice_purchase_orders")
+    .select("purchase_order_id")
+    .eq("invoice_id", invoiceId)
+  const orderIds = (links ?? []).map((l) => l.purchase_order_id as string)
+  const { data: orderLines } = orderIds.length
+    ? await supabase.from("purchase_order_lines").select("id, product_id").in("purchase_order_id", orderIds)
     : { data: [] as { id: string; product_id: string }[] }
-  const orderLineByProduct = new Map((orderLines ?? []).map((l) => [l.product_id as string, l.id as string]))
+  const orderLineByProduct = new Map<string, string>()
+  for (const l of orderLines ?? []) {
+    if (!orderLineByProduct.has(l.product_id as string)) orderLineByProduct.set(l.product_id as string, l.id as string)
+  }
 
   const { data: existing } = await supabase.from("invoice_lines").select("id").eq("invoice_id", invoiceId)
 
@@ -187,6 +195,7 @@ export async function saveInvoiceReview(input: unknown): Promise<Result> {
       error: error.message.includes("invoice_number") ? "Invoice number is too long." : "Couldn't save the invoice.",
     }
   }
+  await supabase.rpc("refresh_invoice_flags", { p_invoice_id: invoiceId })
 
   revalidate()
   return { ok: true, id: invoiceId }
@@ -204,7 +213,7 @@ async function invoiceRpc(fn: string, invoiceId: unknown): Promise<Result> {
 }
 
 export async function approveInvoice(invoiceId: unknown) {
-  return invoiceRpc("approve_invoice", invoiceId)
+  return invoiceRpc("approve_invoice_v2", invoiceId)
 }
 
 export async function reopenInvoice(invoiceId: unknown) {
@@ -226,9 +235,14 @@ export async function deleteInvoice(invoiceId: unknown): Promise<Result> {
   if (!invoice) return { ok: false, error: "Invoice not found." }
   if (invoice.status === "approved") return { ok: false, error: "Reopen an approved invoice before deleting it." }
 
+  const { data: payments } = await supabase.from("invoice_payments").select("id").eq("invoice_id", parsed.data).limit(1)
+  if (payments?.length) return { ok: false, error: "This invoice has payments recorded. Void it instead." }
+  const { data: files } = await supabase.from("invoice_files").select("path").eq("invoice_id", parsed.data)
+  const paths = [...new Set([invoice.file_path, ...(files ?? []).map((f) => f.path as string)].filter(Boolean))] as string[]
+
   const { error } = await supabase.from("invoices").delete().eq("id", parsed.data)
   if (error) return { ok: false, error: "Couldn't delete the invoice." }
-  await supabase.storage.from("invoices").remove([invoice.file_path])
+  if (paths.length) await supabase.storage.from("invoices").remove(paths)
 
   revalidate()
   return { ok: true, id: invoice.purchase_order_id ?? undefined }

@@ -1,12 +1,48 @@
-export const INVOICE_STATUSES = ["uploading", "extracting", "needs_review", "approved", "failed"] as const
+export const INVOICE_STATUSES = ["uploading", "extracting", "needs_review", "disputed", "approved", "failed"] as const
 export type InvoiceStatus = (typeof INVOICE_STATUSES)[number]
 
 export const INVOICE_STATUS_LABEL: Record<InvoiceStatus, string> = {
   uploading: "Uploading",
   extracting: "Reading",
   needs_review: "Needs review",
+  disputed: "Disputed",
   approved: "Approved",
   failed: "Couldn't read",
+}
+
+export const PAYMENT_STATUSES = ["unpaid", "scheduled", "partially_paid", "paid", "void"] as const
+export type PaymentStatus = (typeof PAYMENT_STATUSES)[number]
+
+export const PAYMENT_STATUS_LABEL: Record<PaymentStatus, string> = {
+  unpaid: "Unpaid",
+  scheduled: "Scheduled",
+  partially_paid: "Partly paid",
+  paid: "Paid",
+  void: "Void",
+}
+
+export const PAYMENT_METHODS = ["check", "ach", "card", "cash", "credit", "other"] as const
+export type PaymentMethod = (typeof PAYMENT_METHODS)[number]
+
+export const PAYMENT_METHOD_LABEL: Record<PaymentMethod, string> = {
+  check: "Check",
+  ach: "ACH",
+  card: "Card",
+  cash: "Cash",
+  credit: "Vendor credit",
+  other: "Other",
+}
+
+export const FLAG_KIND_LABEL: Record<string, string> = {
+  possible_duplicate: "Possible duplicate",
+  no_po: "No purchase order",
+  unmatched_line: "Unmatched line",
+  substitute: "Substitute item",
+  price_variance: "Price variance",
+  over_billed: "Billed more than received",
+  damaged_billed: "Damaged goods billed",
+  not_invoiced: "Received, not invoiced",
+  header_mismatch: "Totals don't add up",
 }
 
 export const INVOICE_LINE_TYPES = ["product", "deposit", "credit", "fee", "tax", "other"] as const

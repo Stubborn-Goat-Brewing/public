@@ -177,6 +177,7 @@ export function InvoiceReview({
   received,
   pdfUrl,
   fileName,
+  controls,
 }: {
   invoice: ReviewInvoice
   lines: InvoiceLine[]
@@ -185,6 +186,7 @@ export function InvoiceReview({
   received: Record<string, { received_qty: number | null; ordered_qty: number | null }>
   pdfUrl: string | null
   fileName: string
+  controls?: React.ReactNode
 }) {
   const router = useRouter()
   const [pending, startTransition] = useTransition()
@@ -416,6 +418,7 @@ export function InvoiceReview({
       </section>
 
       <div className="flex min-w-0 flex-col gap-6">
+        {controls}
         {stillReading ? (
           <Notice tone="muted">
             This invoice is still being read. If it&apos;s been more than a few minutes, read it again.

@@ -58,7 +58,7 @@ export function InvoiceStatusBadge({ status }: { status: InvoiceStatus }) {
         (status === "uploading" || status === "extracting") && "border-border bg-muted text-muted-foreground",
         status === "needs_review" && "border-primary/40 bg-primary/10 text-primary",
         status === "approved" && "border-accent-foreground/30 bg-accent text-accent-foreground",
-        status === "failed" && "border-destructive/40 bg-destructive/10 text-destructive",
+        (status === "failed" || status === "disputed") && "border-destructive/40 bg-destructive/10 text-destructive",
       )}
     >
       {INVOICE_STATUS_LABEL[status]}
