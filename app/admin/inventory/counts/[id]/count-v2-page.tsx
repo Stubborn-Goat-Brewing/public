@@ -57,7 +57,7 @@ export async function CountV2Page({
     supabase
       .from("inventory_count_lines")
       .select(
-        "id, product_id, sku, brand, product_name, area_id, qty_base, entry, method, version, counted_by_email, expected_qty, flag, storage_areas(name), bar_products!inventory_count_lines_product_id_fkey(base_unit, count_method, count_unit_id, barcode, category_id, item_units(id, name, factor, tare_weight, full_weight, weight_unit))",
+        "id, product_id, sku, brand, product_name, area_id, qty_base, entry, method, version, counted_by_email, expected_qty, flag, storage_areas(name), bar_products!inventory_count_lines_product_id_fkey(base_unit, count_method, count_unit_id, barcode, category_id, item_units!item_units_product_id_fkey(id, name, factor, tare_weight, full_weight, weight_unit))",
       )
       .eq("count_id", countId)
       .order("sort_order"),

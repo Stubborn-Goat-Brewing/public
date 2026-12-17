@@ -93,7 +93,7 @@ export async function saveCountLineV2(input: unknown): Promise<Result> {
   if (entry) {
     const { data: line, error } = await supabase
       .from("inventory_count_lines")
-      .select("product_id, bar_products!inventory_count_lines_product_id_fkey(base_unit, item_units(name, factor, tare_weight, full_weight, weight_unit))")
+      .select("product_id, bar_products!inventory_count_lines_product_id_fkey(base_unit, item_units!item_units_product_id_fkey(name, factor, tare_weight, full_weight, weight_unit))")
       .eq("id", lineId)
       .maybeSingle()
     if (error || !line) return { ok: false, error: "Count line not found." }
