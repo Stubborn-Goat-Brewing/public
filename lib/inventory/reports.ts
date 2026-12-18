@@ -220,20 +220,60 @@ async function lowReport(ctx: Ctx): Promise<ReportResult> {
   }
 }
 
+type OrderLineUnit = {
+  id: string
+  ordered_qty: number | null
+  ordered_unit: string | null
+  units_per_case: number | null
+  unit_factor: number | null
+  purchase_unit_name: string | null
+  ordered_qty_base: number | null
+}
+
+/** The unit a line was ordered in, and how many base units one of it holds. */
+export function orderedUnit(line: OrderLineUnit | undefined, orderedBase: number, baseUnit: string): { label: string; factor: number } {
+  if (!line) return { label: baseUnit, factor: 1 }
+  const factor = Number(line.unit_factor)
+  if (line.ordered_qty_base !== null && factor > 0) {
+    return { label: line.purchase_unit_name || baseUnit, factor }
+  }
+  // Older orders saved the quantity in eaches; the chosen case/each unit was only how it was entered.
+  const eaches = Number(line.ordered_qty)
+  if (!(eaches > 0) || !(orderedBase > 0)) return { label: baseUnit, factor: 1 }
+  const perEach = orderedBase / eaches
+  const perCase = Math.max(Number(line.units_per_case) || 1, 1)
+  if (line.ordered_unit === "case" && eaches % perCase === 0) {
+    return { label: `case of ${perCase}`, factor: perEach * perCase }
+  }
+  return { label: "each", factor: perEach }
+}
+
 async function outstandingReport(ctx: Ctx): Promise<ReportResult> {
   let q = ctx.supabase
     .from("po_line_status")
-    .select("purchase_order_id, location_id, vendor_id, status, product_id, ordered_base, received_base, outstanding_base")
+    .select("line_id, purchase_order_id, location_id, vendor_id, status, product_id, ordered_base, received_base, outstanding_base")
     .gt("outstanding_base", 0)
     .eq("status", "ordered")
   if (ctx.locationId) q = q.eq("location_id", ctx.locationId)
   const [lines, products, names] = await Promise.all([q, loadProducts(ctx.supabase), loadNames(ctx.supabase)])
-  const lineRows = check(lines) as { purchase_order_id: string; location_id: number; vendor_id: string | null; product_id: string; ordered_base: number; received_base: number; outstanding_base: number }[]
+  const lineRows = check(lines) as { line_id: string; purchase_order_id: string; location_id: number; vendor_id: string | null; product_id: string; ordered_base: number; received_base: number; outstanding_base: number }[]
   const orderIds = [...new Set(lineRows.map((l) => l.purchase_order_id))]
-  const orders = orderIds.length
-    ? (check(await ctx.supabase.from("purchase_orders").select("id, order_number, ordering_completed_at").in("id", orderIds)) as { id: string; order_number: number; ordering_completed_at: string | null }[])
-    : []
+  const lineIds = lineRows.map((l) => l.line_id)
+  const [orders, orderLines] = await Promise.all([
+    orderIds.length
+      ? (check(await ctx.supabase.from("purchase_orders").select("id, order_number, ordering_completed_at").in("id", orderIds)) as { id: string; order_number: number; ordering_completed_at: string | null }[])
+      : [],
+    lineIds.length
+      ? (check(
+          await ctx.supabase
+            .from("purchase_order_lines")
+            .select("id, ordered_qty, ordered_unit, units_per_case, unit_factor, purchase_unit_name, ordered_qty_base")
+            .in("id", lineIds),
+        ) as OrderLineUnit[])
+      : [],
+  ])
   const orderById = new Map(orders.map((o) => [o.id, o]))
+  const unitByLine = new Map(orderLines.map((l) => [l.id, l]))
   return {
     columns: [
       { key: "order", label: "Order" },
@@ -250,16 +290,18 @@ async function outstandingReport(ctx: Ctx): Promise<ReportResult> {
       .map((l) => {
         const o = orderById.get(l.purchase_order_id)
         const p = products.get(l.product_id)
+        const ordered = Number(l.ordered_base)
+        const u = orderedUnit(unitByLine.get(l.line_id), ordered, p?.baseUnit ?? "")
         return {
           order: o ? `#${o.order_number}` : "",
           ordered_on: o?.ordering_completed_at ?? null,
           vendor: (l.vendor_id && names.vendor.get(l.vendor_id)) || "",
           location: names.location.get(l.location_id) ?? "",
           item: p?.label ?? "Unknown item",
-          ordered: round(n(l.ordered_base)),
-          received: round(n(l.received_base)),
-          outstanding: round(n(l.outstanding_base)),
-          unit: p?.baseUnit ?? "",
+          ordered: round(ordered / u.factor),
+          received: round(Number(l.received_base) / u.factor),
+          outstanding: round(Number(l.outstanding_base) / u.factor),
+          unit: u.label,
         }
       })
       .sort((a, b) => a.order.localeCompare(b.order, undefined, { numeric: true }) || a.item.localeCompare(b.item)),
