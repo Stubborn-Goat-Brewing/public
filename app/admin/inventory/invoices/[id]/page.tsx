@@ -38,7 +38,7 @@ export default async function InvoicePage({ params }: { params: Promise<{ id: st
     .maybeSingle()
   if (!invoice) notFound()
 
-  const [{ data: links }, { data: flags }, { data: payments }, { data: matchRows }, { data: candidates }, { data: fileRows }] = await Promise.all([
+  const [{ data: links }, { data: flags }, { data: payments }, { data: candidates }, { data: fileRows }] = await Promise.all([
     supabase
       .from("invoice_purchase_orders")
       .select("purchase_order_id, purchase_orders(order_number, status)")
@@ -54,10 +54,6 @@ export default async function InvoicePage({ params }: { params: Promise<{ id: st
       .eq("invoice_id", id)
       .order("paid_on")
       .order("created_at"),
-    supabase
-      .from("invoice_match")
-      .select("po_line_id, order_number, product_label, ordered_base, received_base, damaged_base, invoiced_base_this, invoiced_base")
-      .eq("invoice_id", id),
     supabase
       .from("purchase_orders")
       .select("id, order_number, status")
@@ -208,16 +204,6 @@ export default async function InvoicePage({ params }: { params: Promise<{ id: st
         reference: p.reference,
         notes: p.notes,
         by: p.created_by_email ? (nameOf(p.created_by_email) ?? null) : null,
-      }))}
-      matchRows={(matchRows ?? []).map((r) => ({
-        po_line_id: r.po_line_id,
-        order_number: r.order_number,
-        product_label: r.product_label,
-        ordered_base: num(r.ordered_base) ?? 0,
-        received_base: num(r.received_base) ?? 0,
-        damaged_base: num(r.damaged_base) ?? 0,
-        invoiced_base_this: num(r.invoiced_base_this) ?? 0,
-        invoiced_base: num(r.invoiced_base) ?? 0,
       }))}
       canPay={hasAny(permissions, "invoices.pay")}
     />

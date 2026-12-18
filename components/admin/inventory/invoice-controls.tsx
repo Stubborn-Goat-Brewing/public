@@ -21,7 +21,6 @@ import {
 } from "@/components/ui/dialog"
 import {
   confirmNotDuplicate,
-  disputeInvoice,
   endInvoiceDispute,
   linkInvoiceOrder,
   recordInvoicePayment,
@@ -88,17 +87,6 @@ export interface InvoicePayment {
   by: string | null
 }
 
-export interface MatchRow {
-  po_line_id: string
-  order_number: number
-  product_label: string
-  ordered_base: number
-  received_base: number
-  damaged_base: number
-  invoiced_base_this: number
-  invoiced_base: number
-}
-
 type Result = { ok: boolean; error?: string }
 
 function parseMoney(value: string): number | null | "invalid" {
@@ -108,17 +96,12 @@ function parseMoney(value: string): number | null | "invalid" {
   return Number.isFinite(n) ? n : "invalid"
 }
 
-function qty(n: number) {
-  return Number.isInteger(n) ? String(n) : n.toFixed(2).replace(/0+$/, "").replace(/\.$/, "")
-}
-
 export function InvoiceControls({
   invoice,
   linkedOrders,
   candidateOrders,
   flags,
   payments,
-  matchRows,
   canPay,
 }: {
   invoice: ControlsInvoice
@@ -126,7 +109,6 @@ export function InvoiceControls({
   candidateOrders: OrderRef[]
   flags: InvoiceFlag[]
   payments: InvoicePayment[]
-  matchRows: MatchRow[]
   canPay: boolean
 }) {
   const router = useRouter()
@@ -267,29 +249,12 @@ export function InvoiceControls({
             </li>
           ))}
         </ul>
-        {!locked && invoice.status === "needs_review" ? (
-          <div className="flex justify-end">
-            <NoteDialog
-              trigger="Dispute with supplier"
-              triggerVariant="outline"
-              title="Dispute this invoice"
-              description="Approval is blocked until the dispute ends. Note what you're asking the supplier to fix."
-              label="Dispute reason"
-              confirm="Mark disputed"
-              pending={pending}
-              onSubmit={(reason, done) =>
-                run(() => disputeInvoice({ invoiceId: invoice.id, reason }), "Marked disputed.", done)
-              }
-            />
-          </div>
-        ) : null}
       </section>
 
       <OrdersSection
         invoiceId={invoice.id}
         linkedOrders={linkedOrders}
         candidateOrders={candidateOrders}
-        matchRows={matchRows}
         locked={locked}
         pending={pending}
         run={run}
@@ -308,7 +273,6 @@ function OrdersSection({
   invoiceId,
   linkedOrders,
   candidateOrders,
-  matchRows,
   locked,
   pending,
   run,
@@ -316,7 +280,6 @@ function OrdersSection({
   invoiceId: string
   linkedOrders: OrderRef[]
   candidateOrders: OrderRef[]
-  matchRows: MatchRow[]
   locked: boolean
   pending: boolean
   run: Run
@@ -327,7 +290,7 @@ function OrdersSection({
   return (
     <section aria-labelledby="inv-orders" className="flex flex-col gap-3 rounded-lg border border-border bg-card p-4">
       <h2 id="inv-orders" className="text-base font-semibold text-foreground">
-        Orders and receiving
+        Linked orders
       </h2>
       {linkedOrders.length ? (
         <ul className="flex flex-wrap gap-2">
@@ -379,58 +342,6 @@ function OrdersSection({
             <Link2 className="mr-1.5 h-4 w-4" aria-hidden="true" />
             Link
           </Button>
-        </div>
-      ) : null}
-      {matchRows.length ? (
-        <div className="overflow-x-auto">
-          <table className="w-full text-sm">
-            <caption className="sr-only">Ordered, received, and invoiced quantities in base units</caption>
-            <thead>
-              <tr className="border-b border-border text-left text-muted-foreground">
-                <th scope="col" className="py-2 pr-3 font-medium">
-                  Item
-                </th>
-                <th scope="col" className="px-2 py-2 text-right font-medium">
-                  Ordered
-                </th>
-                <th scope="col" className="px-2 py-2 text-right font-medium">
-                  Received
-                </th>
-                <th scope="col" className="px-2 py-2 text-right font-medium">
-                  This invoice
-                </th>
-                <th scope="col" className="py-2 pl-2 text-right font-medium">
-                  All invoices
-                </th>
-              </tr>
-            </thead>
-            <tbody>
-              {matchRows.map((r) => {
-                const over = r.invoiced_base > r.received_base + 0.0001
-                return (
-                  <tr key={r.po_line_id} className="border-b border-border last:border-0">
-                    <td className="py-2 pr-3 text-foreground">
-                      {r.product_label}
-                      {linkedOrders.length > 1 ? (
-                        <span className="text-muted-foreground"> #{r.order_number}</span>
-                      ) : null}
-                    </td>
-                    <td className="px-2 py-2 text-right tabular-nums text-muted-foreground">{qty(r.ordered_base)}</td>
-                    <td className="px-2 py-2 text-right tabular-nums text-foreground">
-                      {qty(r.received_base)}
-                      {r.damaged_base > 0 ? (
-                        <span className="text-destructive"> ({qty(r.damaged_base)} dmg)</span>
-                      ) : null}
-                    </td>
-                    <td className="px-2 py-2 text-right tabular-nums text-foreground">{qty(r.invoiced_base_this)}</td>
-                    <td className={cn("py-2 pl-2 text-right tabular-nums", over ? "font-medium text-destructive" : "text-foreground")}>
-                      {qty(r.invoiced_base)}
-                    </td>
-                  </tr>
-                )
-              })}
-            </tbody>
-          </table>
         </div>
       ) : null}
     </section>
