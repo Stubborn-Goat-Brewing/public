@@ -1,0 +1,150 @@
+"use server"
+
+import { revalidatePath } from "next/cache"
+import { z } from "zod"
+import { getAdminSession } from "@/lib/admin/guard"
+import { hasAny } from "@/lib/admin/permissions"
+import { CHECK_STATUSES, ROUTINE_TYPES } from "@/lib/inventory/routines"
+import { FREQUENCIES } from "@/lib/inventory/item-setup"
+
+type Result = { ok: boolean; error?: string; id?: string }
+
+const DENIED: Result = { ok: false, error: "You do not have permission to do that, or your session expired." }
+const CHECKLISTS_PATH = "/admin/inventory/checklists"
+const SETUP_PATH = "/admin/inventory/setup"
+
+function invalid(error: z.ZodError): Result {
+  return { ok: false, error: error.issues[0]?.message ?? "Invalid input." }
+}
+
+const routineSchema = z
+  .object({
+    id: z.string().uuid().nullable(),
+    locationId: z.number().int().positive(),
+    name: z.string().trim().min(1, "Enter a name.").max(80),
+    routineType: z.enum(ROUTINE_TYPES),
+    frequency: z.enum(FREQUENCIES),
+    weekday: z.number().int().min(0).max(6).nullable(),
+    monthDay: z.number().int().min(1).max(28).nullable(),
+    categoryIds: z.array(z.number().int().positive()).max(50),
+    includePerishables: z.boolean(),
+    includeStations: z.boolean(),
+    criticalOnly: z.boolean(),
+    isActive: z.boolean(),
+  })
+  .refine((r) => r.frequency !== "weekly" || r.weekday !== null, { message: "Choose a day of the week." })
+  .refine((r) => r.frequency !== "monthly" || r.monthDay !== null, { message: "Choose a day of the month." })
+
+export async function saveRoutine(input: unknown): Promise<Result> {
+  const session = await getAdminSession()
+  if (!session || !hasAny(session.permissions, "inventory.manage")) return DENIED
+  const parsed = routineSchema.safeParse(input)
+  if (!parsed.success) return invalid(parsed.error)
+  const v = parsed.data
+  const db = session.supabase
+
+  const categoryIds = [...new Set(v.categoryIds)]
+  if (categoryIds.length) {
+    const { count } = await db.from("inventory_categories").select("id", { count: "exact", head: true }).in("id", categoryIds)
+    if (count !== categoryIds.length) return { ok: false, error: "One of those categories no longer exists." }
+  }
+  const isCheck = v.routineType === "check"
+  const row = {
+    name: v.name,
+    routine_type: v.routineType,
+    frequency: v.frequency,
+    weekday: v.frequency === "weekly" ? v.weekday : null,
+    month_day: v.frequency === "monthly" ? v.monthDay : null,
+    category_ids: categoryIds,
+    include_perishables: isCheck && v.includePerishables,
+    include_stations: isCheck && v.includeStations,
+    critical_only: isCheck && v.criticalOnly,
+    is_active: v.isActive,
+    updated_at: new Date().toISOString(),
+  }
+  // A routine stays at its site: its runs and counts are tied to that location.
+  const query = v.id
+    ? db.from("count_routines").update(row).eq("id", v.id).select("id").single()
+    : db.from("count_routines").insert({ ...row, location_id: v.locationId }).select("id").single()
+  const { data, error } = await query
+  if (error) return { ok: false, error: error.code === "23514" ? "One of the values is out of range." : error.message }
+  revalidatePath(SETUP_PATH)
+  revalidatePath(CHECKLISTS_PATH)
+  return { ok: true, id: data.id }
+}
+
+export async function deleteRoutine(id: unknown): Promise<Result> {
+  const session = await getAdminSession()
+  if (!session || !hasAny(session.permissions, "inventory.manage")) return DENIED
+  const parsed = z.string().uuid().safeParse(id)
+  if (!parsed.success) return invalid(parsed.error)
+  const { error } = await session.supabase.from("count_routines").delete().eq("id", parsed.data)
+  if (error) return { ok: false, error: error.message }
+  revalidatePath(SETUP_PATH)
+  revalidatePath(CHECKLISTS_PATH)
+  return { ok: true }
+}
+
+const checkSchema = z.object({
+  runId: z.string().uuid(),
+  items: z
+    .array(
+      z.object({
+        productId: z.string().uuid(),
+        areaId: z.string().uuid().nullable(),
+        status: z.enum(CHECK_STATUSES),
+        notes: z.string().trim().max(500).nullable(),
+      }),
+    )
+    .min(1)
+    .max(3000),
+})
+
+export async function completeCheck(input: unknown): Promise<Result> {
+  const session = await getAdminSession()
+  if (!session || !hasAny(session.permissions, "inventory.count")) return DENIED
+  const parsed = checkSchema.safeParse(input)
+  if (!parsed.success) return invalid(parsed.error)
+  const { runId, items } = parsed.data
+  const issueWithoutNote = items.find((i) => i.status === "issue" && !i.notes)
+  if (issueWithoutNote) return { ok: false, error: "Add a note for each item marked Issue." }
+  const { error } = await session.supabase.rpc("run_routine_check", {
+    p_run_id: runId,
+    p_items: items.map((i) => ({ product_id: i.productId, area_id: i.areaId ?? "", status: i.status, notes: i.notes ?? "" })),
+  })
+  if (error) return { ok: false, error: error.message }
+  revalidatePath(CHECKLISTS_PATH)
+  revalidatePath(`${CHECKLISTS_PATH}/${runId}`)
+  revalidatePath("/admin/inventory")
+  return { ok: true }
+}
+
+export async function startRoutineCount(input: unknown): Promise<Result> {
+  const session = await getAdminSession()
+  if (!session || !hasAny(session.permissions, "inventory.count")) return DENIED
+  const parsed = z.object({ runId: z.string().uuid(), locationId: z.number().int().positive() }).safeParse(input)
+  if (!parsed.success) return invalid(parsed.error)
+  const { data, error } = await session.supabase.rpc("start_count_v2", {
+    p_location_id: parsed.data.locationId,
+    p_scope: "full",
+    p_area_ids: null,
+    p_category_ids: null,
+    p_routine_run_id: parsed.data.runId,
+  })
+  if (error) return { ok: false, error: error.message }
+  revalidatePath(CHECKLISTS_PATH)
+  revalidatePath("/admin/inventory", "layout")
+  return { ok: true, id: data as string }
+}
+
+export async function deleteChecklistRun(runId: unknown): Promise<Result> {
+  const session = await getAdminSession()
+  if (!session || !hasAny(session.permissions, "inventory.manage")) return DENIED
+  const parsed = z.string().uuid().safeParse(runId)
+  if (!parsed.success) return invalid(parsed.error)
+  const { error } = await session.supabase.rpc("delete_routine_run", { p_run_id: parsed.data })
+  if (error) return { ok: false, error: error.message }
+  revalidatePath(CHECKLISTS_PATH)
+  revalidatePath("/admin/inventory")
+  return { ok: true }
+}

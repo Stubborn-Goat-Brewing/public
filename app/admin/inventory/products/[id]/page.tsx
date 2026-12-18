@@ -9,6 +9,11 @@ import { formatCountDate, formatDate, formatDateTime, type OrderStatus } from "@
 import { VendorItemsEditor, type VendorItemRow } from "@/components/admin/inventory/vendor-items-editor"
 import { ProductPriceHistory, type PriceHistoryRow } from "@/components/admin/inventory/product-price-history"
 import { num } from "@/lib/inventory/invoices"
+import { ItemSetupForm, type CategoryOption } from "@/components/admin/inventory/item-setup-form"
+import { ItemUnitsEditor, type ItemUnitRow } from "@/components/admin/inventory/item-units-editor"
+import { ItemAreasEditor, type AreaOption, type ItemAreaRow } from "@/components/admin/inventory/item-areas-editor"
+import { UNIT_CATALOG, isBaseUnit, type BaseUnit } from "@/lib/inventory/units"
+import { orderedUnit } from "@/lib/inventory/reports"
 
 export const metadata = {
   title: "Product History | Admin",
@@ -32,6 +37,12 @@ interface CountHistory {
 }
 
 interface OrderHistory {
+  id: string
+  ordered_unit: string | null
+  units_per_case: number | null
+  unit_factor: number | null
+  purchase_unit_name: string | null
+  ordered_qty_base: number | null
   ordered_qty: number | null
   ordered_at: string | null
   received_qty: number | null
@@ -46,10 +57,35 @@ export default async function ProductHistoryPage({ params }: { params: Promise<{
 
   const { data: product } = await supabase
     .from("bar_products")
-    .select("id, sku, brand, name, container_size, units_per_case, vendor, vendor_id, status")
+    .select(
+      "id, sku, brand, name, container_size, units_per_case, vendor, vendor_id, status, category_id, subcategory_id, item_kind, base_unit, count_method, count_unit_id, count_frequency, is_perishable, track_received_date, track_opened_date, track_expiry_date, shelf_life_days_after_receipt, shelf_life_days_after_opening, expiry_warning_days, barcode",
+    )
     .eq("id", id)
     .maybeSingle()
   if (!product) notFound()
+
+  const [
+    { data: setupCats },
+    { data: setupSubs },
+    { data: unitRows },
+    { data: areaRows },
+    { data: itemAreaRows },
+    { count: movementCount },
+  ] = await Promise.all([
+    supabase.from("inventory_categories").select("id, name, default_frequency, is_active").order("sort_order"),
+    supabase
+      .from("inventory_subcategories")
+      .select("id, category_id, name, is_active, frequency_override")
+      .order("sort_order"),
+    supabase
+      .from("item_units")
+      .select("id, name, factor, is_purchase_unit, is_count_unit, weight_unit, tare_weight, full_weight, sort_order")
+      .eq("product_id", id)
+      .order("sort_order"),
+    supabase.from("storage_areas").select("id, name, location_id, is_active, sort_order").order("sort_order"),
+    supabase.from("item_storage_areas").select("area_id, shelf_order, station_target_base").eq("product_id", id),
+    supabase.from("stock_movements").select("id", { count: "exact", head: true }).eq("product_id", id),
+  ])
 
   const [
     { data: countLines },
@@ -67,7 +103,9 @@ export default async function ProductHistoryPage({ params }: { params: Promise<{
       .limit(500),
     supabase
       .from("purchase_order_lines")
-      .select("ordered_qty, ordered_at, received_qty, received_at, purchase_orders!inner(id, order_number, status, location_id)")
+      .select(
+        "id, ordered_unit, units_per_case, unit_factor, purchase_unit_name, ordered_qty_base, ordered_qty, ordered_at, received_qty, received_at, purchase_orders!inner(id, order_number, status, location_id)",
+      )
       .eq("product_id", id)
       .limit(500),
     supabase.from("locations").select("id, name"),
@@ -116,12 +154,59 @@ export default async function ProductHistoryPage({ params }: { params: Promise<{
   }))
 
   const locationName = new Map((locations ?? []).map((l) => [l.id as number, l.name as string]))
+
+  const baseUnit = (isBaseUnit(product.base_unit) ? product.base_unit : "each") as BaseUnit
+  const categoryOptions: CategoryOption[] = (setupCats ?? []).map((c) => ({
+    id: c.id,
+    name: c.name,
+    default_frequency: c.default_frequency,
+    is_active: c.is_active,
+    subcategories: (setupSubs ?? []).filter((s) => s.category_id === c.id),
+  }))
+  const itemUnits: ItemUnitRow[] = (unitRows ?? []).map((u) => ({
+    ...u,
+    factor: Number(u.factor),
+    tare_weight: num(u.tare_weight),
+    full_weight: num(u.full_weight),
+  }))
+  const areaOptions: AreaOption[] = (areaRows ?? []).map((a) => ({
+    id: a.id,
+    name: a.name,
+    location_id: a.location_id,
+    location_name: locationName.get(a.location_id) ?? "Site",
+    is_active: a.is_active,
+  }))
+  const itemAreas: ItemAreaRow[] = (itemAreaRows ?? []).map((a) => ({
+    area_id: a.area_id,
+    shelf_order: a.shelf_order,
+    station_target_base: num(a.station_target_base),
+  }))
   const counts = ((countLines ?? []) as unknown as CountHistory[]).sort((a, b) =>
     b.inventory_counts.count_date.localeCompare(a.inventory_counts.count_date),
   )
   const orders = ((orderLines ?? []) as unknown as OrderHistory[]).sort((a, b) =>
     (b.ordered_at ?? "").localeCompare(a.ordered_at ?? ""),
   )
+
+  const { data: lineStatus } = orders.length
+    ? await supabase
+        .from("po_line_status")
+        .select("line_id, ordered_base, received_base")
+        .in(
+          "line_id",
+          orders.map((o) => o.id),
+        )
+    : { data: [] }
+  const baseByLine = new Map(
+    (lineStatus ?? []).map((s) => [s.line_id as string, { ordered: Number(s.ordered_base), received: Number(s.received_base) }]),
+  )
+  const orderQty = (o: OrderHistory) => {
+    const base = baseByLine.get(o.id)
+    if (!base || !(base.ordered > 0)) return null
+    const u = orderedUnit(o, base.ordered, UNIT_CATALOG[baseUnit].label)
+    const fmt = (v: number) => Math.round((v / u.factor) * 100) / 100
+    return { ordered: fmt(base.ordered), received: fmt(base.received), unit: u.label }
+  }
 
   // Estimated usage between consecutive counts at a location:
   // previous on-hand + received in between - current on-hand. Only meaningful
@@ -172,6 +257,69 @@ export default async function ProductHistoryPage({ params }: { params: Promise<{
         }
         actions={<ProductStatusBadge status={product.status} />}
       />
+
+      <section aria-labelledby="setup-heading" className="mb-10 flex flex-col gap-3">
+        <div>
+          <h2 id="setup-heading" className="text-lg font-semibold text-foreground">
+            Item setup
+          </h2>
+          <p className="text-pretty text-sm leading-relaxed text-muted-foreground">
+            How this item is classified, counted, and dated. Categories and storage areas are managed in{" "}
+            <Link href="/admin/inventory/setup" className="text-foreground underline underline-offset-4">
+              Setup
+            </Link>
+            .
+          </p>
+        </div>
+        <ItemSetupForm
+          baseUnitLocked={(movementCount ?? 0) > 0}
+          categories={categoryOptions}
+          units={itemUnits}
+          initial={{
+            productId: product.id,
+            categoryId: product.category_id,
+            subcategoryId: product.subcategory_id,
+            itemKind: product.item_kind,
+            baseUnit,
+            countMethod: product.count_method,
+            countUnitId: product.count_unit_id,
+            countFrequency: product.count_frequency,
+            isPerishable: product.is_perishable,
+            trackReceivedDate: product.track_received_date,
+            trackOpenedDate: product.track_opened_date,
+            trackExpiryDate: product.track_expiry_date,
+            shelfLifeDaysAfterReceipt: product.shelf_life_days_after_receipt,
+            shelfLifeDaysAfterOpening: product.shelf_life_days_after_opening,
+            expiryWarningDays: product.expiry_warning_days,
+            barcode: product.barcode,
+          }}
+        />
+        <div className="mt-4 grid gap-8 lg:grid-cols-2">
+          <div className="flex flex-col gap-3">
+            <div>
+              <h3 className="font-medium text-foreground">Units and conversions</h3>
+              <p className="text-pretty text-sm leading-relaxed text-muted-foreground">
+                Packs and containers you count or buy in, with how many {UNIT_CATALOG[baseUnit].label} each holds.
+              </p>
+            </div>
+            <ItemUnitsEditor productId={product.id} baseUnit={baseUnit} units={itemUnits} />
+          </div>
+          <div className="flex flex-col gap-3">
+            <div>
+              <h3 className="font-medium text-foreground">Storage areas</h3>
+              <p className="text-pretty text-sm leading-relaxed text-muted-foreground">
+                Where it&apos;s kept at each site, its place on the shelf, and an optional station target.
+              </p>
+            </div>
+            <ItemAreasEditor
+              productId={product.id}
+              baseLabel={UNIT_CATALOG[baseUnit].label}
+              areas={areaOptions}
+              assigned={itemAreas}
+            />
+          </div>
+        </div>
+      </section>
 
       <div className="mb-8 grid gap-8 lg:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]">
         <section aria-labelledby="vendors-heading" className="flex flex-col gap-3">
@@ -276,7 +424,10 @@ export default async function ProductHistoryPage({ params }: { params: Promise<{
                     </TableCell>
                   </TableRow>
                 ) : (
-                  orders.map((o, i) => (
+                  orders.map((o, i) => {
+                    const q = orderQty(o)
+                    const hasReceipt = o.received_at !== null || o.received_qty !== null
+                    return (
                     <TableRow key={`${o.purchase_orders.id}-${i}`}>
                       <TableCell className="whitespace-nowrap">
                         <Link
@@ -290,18 +441,19 @@ export default async function ProductHistoryPage({ params }: { params: Promise<{
                         </span>
                       </TableCell>
                       <TableCell className="whitespace-nowrap tabular-nums">
-                        {o.ordered_qty ?? "—"}
+                        {q ? `${q.ordered} ${q.unit}` : (o.ordered_qty ?? "—")}
                         <span className="block text-xs text-muted-foreground">{formatDate(o.ordered_at)}</span>
                       </TableCell>
                       <TableCell className="whitespace-nowrap tabular-nums">
-                        {o.received_qty ?? "—"}
+                        {q && hasReceipt ? `${q.received} ${q.unit}` : (o.received_qty ?? "—")}
                         <span className="block text-xs text-muted-foreground">{formatDateTime(o.received_at)}</span>
                       </TableCell>
                       <TableCell>
                         <OrderStatusBadge status={o.purchase_orders.status} />
                       </TableCell>
                     </TableRow>
-                  ))
+                    )
+                  })
                 )}
               </TableBody>
             </Table>

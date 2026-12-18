@@ -6,8 +6,9 @@ import { OrderSheet, type OrderLine, type OrderSheetOrder } from "@/components/a
 import type { OrderVendorInfo } from "@/components/admin/inventory/vendor-ordering-dialog"
 import { normalizeVendor, VENDOR_SELECT } from "@/lib/inventory/vendors"
 import { formatDateTime } from "@/lib/inventory/format"
-import { OrderInvoices, type OrderInvoiceRow } from "@/components/admin/inventory/order-invoices"
-import { num, type InvoiceStatus } from "@/lib/inventory/invoices"
+import { OrderInvoices } from "@/components/admin/inventory/order-invoices"
+import { loadOrderInvoices } from "@/lib/inventory/order-invoices"
+import { SupplierOrder } from "./supplier-order"
 
 export const metadata = {
   title: "Order | Admin",
@@ -24,13 +25,21 @@ export default async function OrderDetailPage({ params }: { params: Promise<{ id
   const { data: order } = await supabase
     .from("purchase_orders")
     .select(
-      "id, order_number, status, location_id, inventory_count_id, notes, created_at, created_by_email, ordering_completed_at, ordering_completed_by_email, closed_at, closed_by_email, updated_at, locations(name), inventory_counts(count_date)",
+      "id, order_number, status, order_version, location_id, inventory_count_id, notes, created_at, created_by_email, ordering_completed_at, ordering_completed_by_email, closed_at, closed_by_email, updated_at, locations(name), inventory_counts(count_date)",
     )
     .eq("id", id)
     .maybeSingle()
   if (!order) notFound()
 
-  const [{ data: lines }, { data: products }, { data: invoiceRows }, { data: allVendors }] = await Promise.all([
+  if (order.order_version === 2) {
+    return (
+      <AdminShell email={email}>
+        <SupplierOrder id={id} supabase={supabase} />
+      </AdminShell>
+    )
+  }
+
+  const [{ data: lines }, { data: products }, { data: allVendors }] = await Promise.all([
     supabase
       .from("purchase_order_lines")
       .select(
@@ -47,26 +56,9 @@ export default async function OrderDetailPage({ params }: { params: Promise<{ id
           .order("vendor")
           .order("brand")
       : Promise.resolve({ data: [] as { id: string; sku: string; brand: string; name: string; container_size: string; vendor: string }[] }),
-    supabase
-      .from("invoices")
-      .select("id, status, invoice_number, invoice_date, total, file_name, vendors(name)")
-      .eq("purchase_order_id", id)
-      .order("created_at"),
     supabase.from("vendors").select("id, name").order("name"),
   ])
 
-  const invoices: OrderInvoiceRow[] = (invoiceRows ?? []).map((i) => {
-    const v = (Array.isArray(i.vendors) ? i.vendors[0] : i.vendors) as { name: string } | null
-    return {
-      id: i.id,
-      status: i.status as InvoiceStatus,
-      invoice_number: i.invoice_number,
-      invoice_date: i.invoice_date,
-      total: num(i.total),
-      file_name: i.file_name,
-      vendor_name: v?.name ?? "Vendor",
-    }
-  })
   const lineVendors = new Map<string, string>()
   for (const l of lines ?? []) {
     if (l.vendor_id && (order.status === "open" || (l.ordered_qty ?? 0) > 0)) lineVendors.set(l.vendor_id, l.vendor)
@@ -81,6 +73,7 @@ export default async function OrderDetailPage({ params }: { params: Promise<{ id
       ? await supabase.from("vendors").select(VENDOR_SELECT).in("id", vendorIds)
       : { data: [] }
   const orderVendors = (vendorRows ?? []).map(normalizeVendor)
+  const { invoices, attachable } = await loadOrderInvoices(supabase, id, vendorIds)
 
   const nameOf = await loadStaffNames(supabase, [
     order.created_by_email,
@@ -133,6 +126,7 @@ export default async function OrderDetailPage({ params }: { params: Promise<{ id
         <OrderInvoices
           orderId={order.id}
           invoices={invoices}
+          attachable={attachable}
           orderVendors={[...lineVendors].map(([vid, name]) => ({ id: vid, name })).sort((a, b) => a.name.localeCompare(b.name))}
           vendors={(allVendors ?? []) as { id: string; name: string }[]}
         />

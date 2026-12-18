@@ -50,11 +50,15 @@ export const ADMIN_WORKFLOWS: AdminWorkflow[] = [
     permission: INVENTORY_VIEW,
     pages: [
       { href: "/admin/inventory", label: "Overview", exact: true, permission: INVENTORY_VIEW },
+      { href: "/admin/inventory/stock", label: "Stock", permission: INVENTORY_VIEW },
       { href: "/admin/inventory/counts", label: "Counts", permission: COUNTS_VIEW },
+      { href: "/admin/inventory/checklists", label: "Checklists", permission: COUNTS_VIEW },
       { href: "/admin/inventory/orders", label: "Orders", permission: ["orders.manage"] },
       { href: "/admin/inventory/invoices", label: "Invoices", permission: ["orders.manage"] },
       { href: "/admin/inventory/products", label: "Products", permission: ["inventory.manage"] },
       { href: "/admin/inventory/vendors", label: "Vendors", permission: ["inventory.manage"] },
+      { href: "/admin/inventory/reports", label: "Reports", permission: INVENTORY_VIEW },
+      { href: "/admin/inventory/setup", label: "Setup", permission: ["inventory.manage"] },
     ],
   },
 ]

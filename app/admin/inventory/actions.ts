@@ -237,6 +237,17 @@ export async function updateOrderNotes(poId: unknown, value: unknown): Promise<R
 
 // --- Product master ----------------------------------------------------------
 
+/** Inventory category a new product starts in, matching how existing products were mapped. */
+const CATEGORY_GROUP: Record<(typeof BAR_CATEGORIES)[number], string> = {
+  Beer: "Alcoholic beverages",
+  Wine: "Alcoholic beverages",
+  Liquor: "Alcoholic beverages",
+  "RTD Cocktail": "Alcoholic beverages",
+  "NA Beverage": "Nonalcoholic beverages and mixers",
+  Mixer: "Nonalcoholic beverages and mixers",
+  Other: "Disposables and packaging",
+}
+
 const productSchema = z.object({
   id: uuid.optional(),
   vendor_id: uuid,
@@ -342,15 +353,22 @@ export async function saveProduct(input: unknown): Promise<Result> {
     const { error } = await supabase.from("bar_products").update(fields).eq("id", productId)
     if (error) return { ok: false, error: productError(error) }
   } else {
-    const { data: last } = await supabase
-      .from("bar_products")
-      .select("sort_order")
-      .order("sort_order", { ascending: false })
-      .limit(1)
-      .maybeSingle()
+    const [{ data: last }, { data: group }] = await Promise.all([
+      supabase
+        .from("bar_products")
+        .select("sort_order")
+        .order("sort_order", { ascending: false })
+        .limit(1)
+        .maybeSingle(),
+      supabase
+        .from("inventory_categories")
+        .select("id")
+        .eq("name", CATEGORY_GROUP[rest.category])
+        .maybeSingle(),
+    ])
     const { data, error } = await supabase
       .from("bar_products")
-      .insert({ ...fields, sort_order: (last?.sort_order ?? 0) + 10 })
+      .insert({ ...fields, category_id: group?.id ?? null, sort_order: (last?.sort_order ?? 0) + 10 })
       .select("id")
       .single()
     if (error) return { ok: false, error: productError(error) }
