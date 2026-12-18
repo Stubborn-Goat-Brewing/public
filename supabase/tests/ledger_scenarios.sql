@@ -13,7 +13,7 @@ declare
   v_count uuid; v_line record; v_group uuid; v_n int; v_q numeric; v_err text;
   v_need0 numeric; v_need1 numeric; v_out numeric; v_qneed0 numeric; v_qusable numeric;
   v_po1 uuid; v_po2 uuid; v_po3 uuid; v_po4 uuid;
-  i1 uuid; i2 uuid; i3 uuid; i4 uuid; i5 uuid; i6 uuid;
+  i1 uuid; i2 uuid; i3 uuid; i4 uuid; i5 uuid; i6 uuid; i7 uuid;
   v_stock text; v_txt text; v_flag record;
   v_summary text; v_failed int;
 begin
@@ -40,8 +40,7 @@ begin
       select public.record_receipt(p_po, 'scn-' || gen_random_uuid()::text, jsonb_build_array(jsonb_build_object(
         'line_id', pg_temp.po_line(p_po, p_product), 'qty_base', p_qty, 'unit_cost', p_cost))) $f$;
   -- Create an invoice with product lines billed per each, then refresh its flags.
-  -- Uses 'each' rather than 'unit': approve_invoice copies the line unit into product_price_history,
-  -- which only accepts 'case'/'each'.
+  -- Custom-unit ('unit') lines are covered separately in scenario 11b.
   -- p_lines: [{product_id, po_line_id, qty, price}]
   create function pg_temp.invoice(p_vendor uuid, p_no text, p_date date, p_total numeric, p_pos uuid[], p_lines jsonb) returns uuid
     language plpgsql as $f$
@@ -297,6 +296,38 @@ begin
     perform pg_temp.expect('flags: approval allowed once resolved', v_txt = 'approved', v_txt);
   exception when others then
     perform pg_temp.expect('flag scenarios', false, 'raised: ' || sqlerrm);
+  end;
+
+  -- 11b. A line priced in a custom unit approves and is recorded in eaches at the same line value.
+  begin
+    i7 := pg_temp.invoice(v_vendor, 'SCN-1007', current_date - 2, 18, '{}', '[]');
+    insert into public.invoice_lines (invoice_id, line_no, line_type, description, quantity, unit, unit_name, unit_factor,
+           unit_price, extended_price, product_id, match_source)
+    values (i7, 1, 'product', 'Scenario six-pack', 2, 'unit', 'six-pack', 6, 9, 18, p_a, 'manual');
+    perform public._refresh_invoice_flags(i7);
+    for v_flag in select id from public.invoice_flags where invoice_id = i7 and status = 'open' loop
+      perform public.resolve_invoice_flag(v_flag.id, 'Scenario resolution');
+    end loop;
+    perform public.approve_invoice_v2(i7);
+    select status into v_txt from public.invoices where id = i7;
+    perform pg_temp.expect('custom unit: invoice approves', v_txt = 'approved', v_txt);
+    select ph.unit, round(ph.quantity * ph.unit_price, 2), round(ph.quantity * ph.cost_per_each, 2) into v_txt, v_q, v_out
+      from public.product_price_history ph where ph.invoice_id = i7;
+    perform pg_temp.expect('custom unit: recorded in eaches at the same value',
+      v_txt = 'each' and v_q = 18 and v_out = 18, v_txt || ' value=' || v_q || ' cost=' || v_out);
+    begin
+      update public.invoices set status = 'needs_review', approved_at = null where id = i7;
+      delete from public.product_price_history where invoice_id = i7;
+      update public.invoice_lines set unit_factor = null where invoice_id = i7;
+      perform public.approve_invoice(i7);
+      perform pg_temp.expect('custom unit: size required', false, 'approved');
+    exception when others then
+      -- The table constraint normally stops this first; approve_invoice's own check is a backstop.
+      perform pg_temp.expect('custom unit: size required',
+        sqlerrm like '%invoice_lines_v2_check%' or sqlerrm like '%custom unit needs its size%', sqlerrm);
+    end;
+  exception when others then
+    perform pg_temp.expect('custom unit scenario', false, 'raised: ' || sqlerrm);
   end;
 
   -- 12 + 13. A re-entered number is a possible duplicate; an invoice without a PO is flagged no_po.
