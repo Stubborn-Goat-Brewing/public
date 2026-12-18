@@ -13,6 +13,7 @@ import { ItemSetupForm, type CategoryOption } from "@/components/admin/inventory
 import { ItemUnitsEditor, type ItemUnitRow } from "@/components/admin/inventory/item-units-editor"
 import { ItemAreasEditor, type AreaOption, type ItemAreaRow } from "@/components/admin/inventory/item-areas-editor"
 import { UNIT_CATALOG, isBaseUnit, type BaseUnit } from "@/lib/inventory/units"
+import { orderedUnit } from "@/lib/inventory/reports"
 
 export const metadata = {
   title: "Product History | Admin",
@@ -36,6 +37,12 @@ interface CountHistory {
 }
 
 interface OrderHistory {
+  id: string
+  ordered_unit: string | null
+  units_per_case: number | null
+  unit_factor: number | null
+  purchase_unit_name: string | null
+  ordered_qty_base: number | null
   ordered_qty: number | null
   ordered_at: string | null
   received_qty: number | null
@@ -96,7 +103,9 @@ export default async function ProductHistoryPage({ params }: { params: Promise<{
       .limit(500),
     supabase
       .from("purchase_order_lines")
-      .select("ordered_qty, ordered_at, received_qty, received_at, purchase_orders!inner(id, order_number, status, location_id)")
+      .select(
+        "id, ordered_unit, units_per_case, unit_factor, purchase_unit_name, ordered_qty_base, ordered_qty, ordered_at, received_qty, received_at, purchase_orders!inner(id, order_number, status, location_id)",
+      )
       .eq("product_id", id)
       .limit(500),
     supabase.from("locations").select("id, name"),
@@ -178,6 +187,26 @@ export default async function ProductHistoryPage({ params }: { params: Promise<{
   const orders = ((orderLines ?? []) as unknown as OrderHistory[]).sort((a, b) =>
     (b.ordered_at ?? "").localeCompare(a.ordered_at ?? ""),
   )
+
+  const { data: lineStatus } = orders.length
+    ? await supabase
+        .from("po_line_status")
+        .select("line_id, ordered_base, received_base")
+        .in(
+          "line_id",
+          orders.map((o) => o.id),
+        )
+    : { data: [] }
+  const baseByLine = new Map(
+    (lineStatus ?? []).map((s) => [s.line_id as string, { ordered: Number(s.ordered_base), received: Number(s.received_base) }]),
+  )
+  const orderQty = (o: OrderHistory) => {
+    const base = baseByLine.get(o.id)
+    if (!base || !(base.ordered > 0)) return null
+    const u = orderedUnit(o, base.ordered, UNIT_CATALOG[baseUnit].label)
+    const fmt = (v: number) => Math.round((v / u.factor) * 100) / 100
+    return { ordered: fmt(base.ordered), received: fmt(base.received), unit: u.label }
+  }
 
   // Estimated usage between consecutive counts at a location:
   // previous on-hand + received in between - current on-hand. Only meaningful
@@ -395,7 +424,10 @@ export default async function ProductHistoryPage({ params }: { params: Promise<{
                     </TableCell>
                   </TableRow>
                 ) : (
-                  orders.map((o, i) => (
+                  orders.map((o, i) => {
+                    const q = orderQty(o)
+                    const hasReceipt = o.received_at !== null || o.received_qty !== null
+                    return (
                     <TableRow key={`${o.purchase_orders.id}-${i}`}>
                       <TableCell className="whitespace-nowrap">
                         <Link
@@ -409,18 +441,19 @@ export default async function ProductHistoryPage({ params }: { params: Promise<{
                         </span>
                       </TableCell>
                       <TableCell className="whitespace-nowrap tabular-nums">
-                        {o.ordered_qty ?? "—"}
+                        {q ? `${q.ordered} ${q.unit}` : (o.ordered_qty ?? "—")}
                         <span className="block text-xs text-muted-foreground">{formatDate(o.ordered_at)}</span>
                       </TableCell>
                       <TableCell className="whitespace-nowrap tabular-nums">
-                        {o.received_qty ?? "—"}
+                        {q && hasReceipt ? `${q.received} ${q.unit}` : (o.received_qty ?? "—")}
                         <span className="block text-xs text-muted-foreground">{formatDateTime(o.received_at)}</span>
                       </TableCell>
                       <TableCell>
                         <OrderStatusBadge status={o.purchase_orders.status} />
                       </TableCell>
                     </TableRow>
-                  ))
+                    )
+                  })
                 )}
               </TableBody>
             </Table>
