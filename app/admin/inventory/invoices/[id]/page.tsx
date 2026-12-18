@@ -275,6 +275,7 @@ export default async function InvoicePage({ params }: { params: Promise<{ id: st
         pdfUrl={signed.data?.signedUrl ?? null}
         fileName={invoice.file_name ?? "Invoice"}
         controls={controls}
+        vendorName={vendor?.name ?? "Vendor"}
       />
     </AdminShell>
   )

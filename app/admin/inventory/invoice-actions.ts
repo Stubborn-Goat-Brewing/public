@@ -4,6 +4,7 @@ import { revalidatePath } from "next/cache"
 import { z } from "zod"
 import { getAdminSession } from "@/lib/admin/guard"
 import { INVOICE_LINE_TYPES, INVOICE_MAX_BYTES } from "@/lib/inventory/invoices"
+import { saveProduct } from "./actions"
 
 type Result = { ok: boolean; error?: string; id?: string }
 type UploadResult = Result & { path?: string; token?: string }
@@ -246,6 +247,102 @@ export async function deleteInvoice(invoiceId: unknown): Promise<Result> {
 
   revalidate()
   return { ok: true, id: invoice.purchase_order_id ?? undefined }
+}
+
+// --- Quick add product -----------------------------------------------------
+
+export type QuickAddedProduct = {
+  id: string
+  label: string
+  units_per_case: number
+  order_unit: "case" | "each" | "either"
+  vendor_item_code: string | null
+}
+
+/**
+ * Creates a catalog product from an unmatched invoice line. The vendor comes
+ * from the invoice, and saveProduct does the full validation and Item ID.
+ */
+export async function quickAddInvoiceProduct(
+  input: unknown,
+): Promise<Result & { product?: QuickAddedProduct; warning?: string }> {
+  const parsed = z
+    .object({
+      invoiceId: uuid,
+      brand: z.string(),
+      name: z.string(),
+      category: z.string(),
+      container_size: z.string(),
+      units_per_case: z.number(),
+      order_unit: z.enum(["case", "each", "either"], { error: "Choose how this product is ordered." }),
+      vendor_item_code: z
+        .string()
+        .trim()
+        .max(60, "Item numbers are 60 characters or fewer.")
+        .nullable()
+        .transform((v) => v || null),
+    })
+    .safeParse(input)
+  if (!parsed.success) return invalid(parsed)
+  const session = await getAdminSession("inventory.manage")
+  if (!session) return UNAUTHORIZED
+  const { supabase } = session
+  const v = parsed.data
+
+  const { data: invoice } = await supabase
+    .from("invoices")
+    .select("vendor_id, status")
+    .eq("id", v.invoiceId)
+    .maybeSingle()
+  if (!invoice) return { ok: false, error: "Invoice not found." }
+  if (invoice.status !== "needs_review" && invoice.status !== "failed") {
+    return { ok: false, error: "Reopen the invoice before adding products to it." }
+  }
+
+  const saved = await saveProduct({
+    vendor_id: invoice.vendor_id,
+    brand: v.brand,
+    name: v.name,
+    category: v.category,
+    container_size: v.container_size,
+    units_per_case: v.units_per_case,
+    order_unit: v.order_unit,
+    status: "carry",
+    notes: null,
+    locations: [],
+  })
+  if (!saved.ok || !saved.id) return { ok: false, error: saved.error ?? "Couldn't add the product." }
+
+  let code = v.vendor_item_code
+  let warning: string | undefined
+  if (code) {
+    const { error } = await supabase.from("vendor_products").insert({
+      product_id: saved.id,
+      vendor_id: invoice.vendor_id,
+      vendor_item_code: code,
+    })
+    if (error) {
+      warning =
+        error.code === "23505"
+          ? `Item # ${code} is already assigned to another product for this vendor, so it wasn't saved on the new product.`
+          : "The product was added, but its item # couldn't be saved."
+      code = null
+    }
+  }
+
+  const size = v.container_size.trim().replace(/\s+/g, " ")
+  return {
+    ok: true,
+    id: saved.id,
+    warning,
+    product: {
+      id: saved.id,
+      label: `${v.brand.trim()} ${v.name.trim()} (${size})`,
+      units_per_case: v.units_per_case,
+      order_unit: v.order_unit,
+      vendor_item_code: code,
+    },
+  }
 }
 
 // --- Vendor item numbers ---------------------------------------------------

@@ -27,6 +27,7 @@ import {
   reopenInvoice,
   saveInvoiceReview,
 } from "@/app/admin/inventory/invoice-actions"
+import { QuickAddProductDialog, type QuickAddSeed } from "@/components/admin/inventory/quick-add-product-dialog"
 
 const InvoicePdfViewer = dynamic(() => import("./invoice-pdf-viewer"), {
   ssr: false,
@@ -181,10 +182,12 @@ export function InvoiceReview({
   pdfUrl,
   fileName,
   controls,
+  vendorName,
 }: {
   invoice: ReviewInvoice
   lines: InvoiceLine[]
   products: ProductOption[]
+  vendorName: string
   lastPrice: Record<string, LastPrice>
   received: Record<string, { received_qty: number | null; ordered_qty: number | null }>
   pdfUrl: string | null
@@ -207,9 +210,15 @@ export function InvoiceReview({
   const [draft, setDraft] = useState<DraftLine[]>(() => lines.map(toDraft))
   const [dirty, setDirty] = useState(false)
 
-  const productById = useMemo(() => new Map(products.map((p) => [p.id, p])), [products])
-  const vendorProducts = products.filter((p) => p.fromVendor)
-  const otherProducts = products.filter((p) => !p.fromVendor)
+  const [addedProducts, setAddedProducts] = useState<ProductOption[]>([])
+  const [quickAdd, setQuickAdd] = useState<{ key: string; seed: QuickAddSeed } | null>(null)
+  const allProducts = useMemo(() => {
+    const known = new Set(products.map((p) => p.id))
+    return [...products, ...addedProducts.filter((p) => !known.has(p.id))]
+  }, [products, addedProducts])
+  const productById = useMemo(() => new Map(allProducts.map((p) => [p.id, p])), [allProducts])
+  const vendorProducts = allProducts.filter((p) => p.fromVendor)
+  const otherProducts = allProducts.filter((p) => !p.fromVendor)
 
   function updateLine(key: string, patch: Partial<DraftLine>) {
     setDraft((prev) => prev.map((l) => (l.key === key ? withPricing(l, patch) : l)))
@@ -217,12 +226,12 @@ export function InvoiceReview({
   }
 
   /** Choosing a product fills any blank fields from the catalog and the last approved price. */
-  function selectProduct(key: string, productId: string) {
+  function selectProduct(key: string, productId: string, justAdded?: ProductOption) {
     setDraft((prev) =>
       prev.map((l) => {
         if (l.key !== key) return l
         const patch: Partial<DraftLine> = { product_id: productId, match_source: productId ? "manual" : null }
-        const product = productId ? productById.get(productId) : undefined
+        const product = productId ? (justAdded ?? productById.get(productId)) : undefined
         if (!product) return withPricing(l, patch)
 
         const last = lastPrice[product.id]
@@ -404,6 +413,21 @@ export function InvoiceReview({
   const busy = pending || rereading
 
   return (
+    <>
+    <QuickAddProductDialog
+      invoiceId={invoice.id}
+      vendorName={vendorName}
+      seed={quickAdd?.seed ?? null}
+      onOpenChange={(open) => {
+        if (!open) setQuickAdd(null)
+      }}
+      onAdded={(added) => {
+        const option: ProductOption = { ...added, fromVendor: true, discontinued: false }
+        setAddedProducts((prev) => [...prev, option])
+        if (quickAdd) selectProduct(quickAdd.key, option.id, option)
+        setQuickAdd(null)
+      }}
+    />
     <div className="grid gap-6 xl:grid-cols-[minmax(0,5fr)_minmax(0,7fr)]">
       <section aria-label="Invoice PDF" className="flex flex-col gap-2 xl:sticky xl:top-4 xl:self-start">
         <div className="flex items-center justify-between gap-2">
@@ -784,6 +808,31 @@ export function InvoiceReview({
                           </select>
                         </Field>
 
+                        {editable && !line.product_id ? (
+                          <div className="flex flex-wrap items-center gap-2 text-xs leading-relaxed text-muted-foreground">
+                            <span>Not in the product list?</span>
+                            <Button
+                              type="button"
+                              size="sm"
+                              variant="outline"
+                              disabled={busy}
+                              onClick={() =>
+                                setQuickAdd({
+                                  key: line.key,
+                                  seed: {
+                                    description: line.description,
+                                    vendor_item_code: line.vendor_item_code,
+                                    unit: line.unit,
+                                  },
+                                })
+                              }
+                            >
+                              <Plus className="h-4 w-4" aria-hidden="true" />
+                              Add as new product
+                            </Button>
+                          </div>
+                        ) : null}
+
                         {product ? (
                           <ul className="flex flex-wrap gap-x-4 gap-y-1 text-xs leading-relaxed">
                             {line.prefilled ? (
@@ -896,6 +945,7 @@ export function InvoiceReview({
         </div>
       </div>
     </div>
+    </>
   )
 }
 
