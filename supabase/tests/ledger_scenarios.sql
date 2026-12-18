@@ -39,7 +39,9 @@ begin
     language sql as $f$
       select public.record_receipt(p_po, 'scn-' || gen_random_uuid()::text, jsonb_build_array(jsonb_build_object(
         'line_id', pg_temp.po_line(p_po, p_product), 'qty_base', p_qty, 'unit_cost', p_cost))) $f$;
-  -- Create an invoice with product lines billed per base unit, then refresh its flags.
+  -- Create an invoice with product lines billed per each, then refresh its flags.
+  -- Uses 'each' rather than 'unit': approve_invoice copies the line unit into product_price_history,
+  -- which only accepts 'case'/'each'.
   -- p_lines: [{product_id, po_line_id, qty, price}]
   create function pg_temp.invoice(p_vendor uuid, p_no text, p_date date, p_total numeric, p_pos uuid[], p_lines jsonb) returns uuid
     language plpgsql as $f$
@@ -48,7 +50,7 @@ begin
       v := public.create_invoice(p_vendor, p_no, p_date, null, p_total, p_pos, 'Scenario');
       insert into public.invoice_lines (invoice_id, line_no, line_type, description, quantity, unit, unit_name, unit_factor,
              unit_price, extended_price, product_id, purchase_order_line_id, match_source)
-      select v, t.ord::int, 'product', 'Scenario line ' || t.ord, (t.l->>'qty')::numeric, 'unit', 'each', 1,
+      select v, t.ord::int, 'product', 'Scenario line ' || t.ord, (t.l->>'qty')::numeric, 'each', 'each', 1,
              (t.l->>'price')::numeric, round((t.l->>'qty')::numeric * (t.l->>'price')::numeric, 2),
              nullif(t.l->>'product_id', '')::uuid, nullif(t.l->>'po_line_id', '')::uuid, 'manual'
         from jsonb_array_elements(p_lines) with ordinality as t(l, ord);
