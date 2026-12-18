@@ -34,8 +34,6 @@ export async function updateInvoiceExtras(input: unknown): Promise<Result> {
       dueDate: date.nullable(),
       freight: amount,
       credits: amount,
-      tolerancePct: z.number().min(0).max(100).nullable(),
-      toleranceAbs: z.number().min(0).max(10_000).nullable(),
     })
     .safeParse(input)
   if (!parsed.success) return invalid(parsed.error)
@@ -45,8 +43,8 @@ export async function updateInvoiceExtras(input: unknown): Promise<Result> {
     p_due_date: d.dueDate,
     p_freight: d.freight,
     p_credits: d.credits,
-    p_tolerance_pct: d.tolerancePct,
-    p_tolerance_abs: d.toleranceAbs,
+    p_tolerance_pct: null,
+    p_tolerance_abs: null,
   })
 }
 

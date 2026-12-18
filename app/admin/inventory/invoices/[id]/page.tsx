@@ -177,8 +177,7 @@ export default async function InvoicePage({ params }: { params: Promise<{ id: st
         due_date: invoice.due_date,
         freight: num(invoice.freight),
         credits: num(invoice.credits),
-        match_tolerance_pct: num(invoice.match_tolerance_pct),
-        match_tolerance_abs: num(invoice.match_tolerance_abs),
+
         payment_status: (invoice.payment_status ?? "unpaid") as PaymentStatus,
         amount_paid: num(invoice.amount_paid) ?? 0,
         dispute_reason: invoice.dispute_reason,

@@ -52,8 +52,6 @@ export interface ControlsInvoice {
   due_date: string | null
   freight: number | null
   credits: number | null
-  match_tolerance_pct: number | null
-  match_tolerance_abs: number | null
   payment_status: PaymentStatus
   amount_paid: number
   dispute_reason: string | null
@@ -362,13 +360,11 @@ function ExtrasSection({
   const [due, setDue] = useState(invoice.due_date ?? "")
   const [freight, setFreight] = useState(invoice.freight?.toFixed(2) ?? "")
   const [credits, setCredits] = useState(invoice.credits?.toFixed(2) ?? "")
-  const [pct, setPct] = useState(invoice.match_tolerance_pct?.toString() ?? "")
-  const [abs, setAbs] = useState(invoice.match_tolerance_abs?.toFixed(2) ?? "")
 
   function save() {
-    const values = [freight, credits, pct, abs].map(parseMoney)
+    const values = [freight, credits].map(parseMoney)
     if (values.includes("invalid")) return void toast.error("Some amounts aren't valid numbers.")
-    const [f, c, p, a] = values as (number | null)[]
+    const [f, c] = values as (number | null)[]
     run(
       () =>
         updateInvoiceExtras({
@@ -376,8 +372,6 @@ function ExtrasSection({
           dueDate: due || null,
           freight: f,
           credits: c,
-          tolerancePct: p,
-          toleranceAbs: a,
         }),
       "Saved. Checks re-run.",
     )
@@ -397,12 +391,6 @@ function ExtrasSection({
         </Field>
         <Field id="inv-credits" label="Credits">
           <Input id="inv-credits" inputMode="decimal" value={credits} disabled={locked} onChange={(e) => setCredits(e.target.value)} placeholder="0.00" />
-        </Field>
-        <Field id="inv-tol-pct" label="Price tolerance %">
-          <Input id="inv-tol-pct" inputMode="decimal" value={pct} disabled={locked} onChange={(e) => setPct(e.target.value)} placeholder="Default" />
-        </Field>
-        <Field id="inv-tol-abs" label="Price tolerance $">
-          <Input id="inv-tol-abs" inputMode="decimal" value={abs} disabled={locked} onChange={(e) => setAbs(e.target.value)} placeholder="Default" />
         </Field>
       </div>
       {!locked ? (
