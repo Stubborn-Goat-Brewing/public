@@ -1,6 +1,6 @@
 "use client"
 
-import { useState, useTransition } from "react"
+import { useMemo, useState, useTransition } from "react"
 import { Loader2 } from "lucide-react"
 import { toast } from "sonner"
 import { Button } from "@/components/ui/button"
@@ -15,16 +15,13 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog"
 import { quickAddInvoiceProduct, type QuickAddedProduct } from "@/app/admin/inventory/invoice-actions"
-import {
-  BAR_CATEGORIES,
-  CONTAINER_SIZES,
-  ORDER_UNIT_RULES,
-  ORDER_UNIT_RULE_LABEL,
-  type OrderUnitRule,
-} from "@/lib/inventory/format"
+import { ORDER_UNIT_RULES, ORDER_UNIT_RULE_LABEL, type OrderUnitRule } from "@/lib/inventory/format"
 
 const SELECT_CLASS =
   "h-9 w-full rounded-md border border-input bg-background px-2 text-sm text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-60"
+
+const NEW = "__new__"
+const NONE = ""
 
 export type QuickAddSeed = {
   description: string
@@ -32,24 +29,39 @@ export type QuickAddSeed = {
   unit: "case" | "each" | ""
 }
 
+export type QuickAddCatalog = {
+  categories: { id: number; name: string }[]
+  subcategories: { id: number; category_id: number; name: string }[]
+  containerSizes: string[]
+}
+
 export function QuickAddProductDialog({
   invoiceId,
   vendorName,
+  catalog,
   seed,
   onOpenChange,
   onAdded,
 }: {
   invoiceId: string
   vendorName: string
+  catalog: QuickAddCatalog
   seed: QuickAddSeed | null
   onOpenChange: (open: boolean) => void
   onAdded: (product: QuickAddedProduct) => void
 }) {
   return (
     <Dialog open={seed !== null} onOpenChange={onOpenChange}>
-      <DialogContent className="sm:max-w-lg">
+      <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-lg">
         {seed ? (
-          <QuickAddForm invoiceId={invoiceId} vendorName={vendorName} seed={seed} onCancel={() => onOpenChange(false)} onAdded={onAdded} />
+          <QuickAddForm
+            invoiceId={invoiceId}
+            vendorName={vendorName}
+            catalog={catalog}
+            seed={seed}
+            onCancel={() => onOpenChange(false)}
+            onAdded={onAdded}
+          />
         ) : null}
       </DialogContent>
     </Dialog>
@@ -59,12 +71,14 @@ export function QuickAddProductDialog({
 function QuickAddForm({
   invoiceId,
   vendorName,
+  catalog,
   seed,
   onCancel,
   onAdded,
 }: {
   invoiceId: string
   vendorName: string
+  catalog: QuickAddCatalog
   seed: QuickAddSeed
   onCancel: () => void
   onAdded: (product: QuickAddedProduct) => void
@@ -74,8 +88,12 @@ function QuickAddForm({
   const [form, setForm] = useState({
     brand: "",
     name: seed.description.trim(),
-    category: "",
-    container_size: "",
+    category: NONE,
+    newCategory: "",
+    subcategory: NONE,
+    newSubcategory: "",
+    size: NONE,
+    newSize: "",
     units_per_case: seed.unit === "each" ? "1" : "",
     order_unit: (seed.unit || "case") as OrderUnitRule,
     vendor_item_code: seed.vendor_item_code.trim(),
@@ -83,6 +101,13 @@ function QuickAddForm({
 
   const upc = Number(form.units_per_case)
   const singleUnit = Number.isInteger(upc) && upc === 1
+  const addingCategory = form.category === NEW
+  const addingSubcategory = addingCategory || form.subcategory === NEW
+  const addingSize = form.size === NEW
+  const subOptions = useMemo(
+    () => catalog.subcategories.filter((s) => String(s.category_id) === form.category),
+    [catalog.subcategories, form.category],
+  )
 
   function set<K extends keyof typeof form>(key: K) {
     return (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) =>
@@ -97,8 +122,11 @@ function QuickAddForm({
         invoiceId,
         brand: form.brand,
         name: form.name,
-        category: form.category,
-        container_size: form.container_size,
+        categoryId: addingCategory || !form.category ? null : Number(form.category),
+        newCategory: addingCategory ? form.newCategory : null,
+        subcategoryId: addingSubcategory || !form.subcategory ? null : Number(form.subcategory),
+        newSubcategory: addingSubcategory ? form.newSubcategory : null,
+        container_size: addingSize ? form.newSize : form.size,
         units_per_case: Number(form.units_per_case),
         order_unit: singleUnit ? "each" : form.order_unit,
         vendor_item_code: form.vendor_item_code || null,
@@ -129,33 +157,92 @@ function QuickAddForm({
         <FormField id="qa-name" label="Product name">
           <Input id="qa-name" required maxLength={160} value={form.name} onChange={set("name")} />
         </FormField>
+
         <FormField id="qa-category" label="Category">
-          <select id="qa-category" required className={SELECT_CLASS} value={form.category} onChange={set("category")}>
-            <option value="" disabled>
+          <select
+            id="qa-category"
+            required
+            className={SELECT_CLASS}
+            value={form.category}
+            onChange={(e) => setForm((f) => ({ ...f, category: e.target.value, subcategory: NONE }))}
+          >
+            <option value={NONE} disabled>
               Choose a category
             </option>
-            {BAR_CATEGORIES.map((c) => (
-              <option key={c} value={c}>
-                {c}
+            {catalog.categories.map((c) => (
+              <option key={c.id} value={String(c.id)}>
+                {c.name}
               </option>
             ))}
+            <option value={NEW}>+ Add new category…</option>
           </select>
+          {addingCategory ? (
+            <Input
+              aria-label="New category name"
+              required
+              autoFocus
+              maxLength={80}
+              placeholder="New category name"
+              value={form.newCategory}
+              onChange={set("newCategory")}
+            />
+          ) : null}
         </FormField>
+
+        <FormField id="qa-subcategory" label="Subcategory" hint="Optional.">
+          {addingCategory ? null : (
+            <select
+              id="qa-subcategory"
+              className={SELECT_CLASS}
+              value={form.subcategory}
+              disabled={!form.category}
+              onChange={set("subcategory")}
+            >
+              <option value={NONE}>{form.category ? "None" : "Choose a category first"}</option>
+              {subOptions.map((s) => (
+                <option key={s.id} value={String(s.id)}>
+                  {s.name}
+                </option>
+              ))}
+              {form.category ? <option value={NEW}>+ Add new subcategory…</option> : null}
+            </select>
+          )}
+          {addingSubcategory ? (
+            <Input
+              id={addingCategory ? "qa-subcategory" : undefined}
+              aria-label={addingCategory ? undefined : "New subcategory name"}
+              autoFocus={!addingCategory}
+              maxLength={80}
+              placeholder="New subcategory name"
+              value={form.newSubcategory}
+              onChange={set("newSubcategory")}
+            />
+          ) : null}
+        </FormField>
+
         <FormField id="qa-size" label="Container size">
-          <Input
-            id="qa-size"
-            required
-            maxLength={40}
-            list="qa-size-options"
-            placeholder="e.g. 750 ML"
-            value={form.container_size}
-            onChange={set("container_size")}
-          />
-          <datalist id="qa-size-options">
-            {CONTAINER_SIZES.map((s) => (
-              <option key={s} value={s} />
+          <select id="qa-size" required className={SELECT_CLASS} value={form.size} onChange={set("size")}>
+            <option value={NONE} disabled>
+              Choose a size
+            </option>
+            {catalog.containerSizes.map((s) => (
+              <option key={s} value={s}>
+                {s}
+              </option>
             ))}
-          </datalist>
+            <option value={NEW}>+ Add new size…</option>
+          </select>
+          {addingSize ? (
+            <Input
+              aria-label="New container size"
+              required
+              autoFocus
+              maxLength={40}
+              placeholder="e.g. 375 ML"
+              value={form.newSize}
+              onChange={set("newSize")}
+            />
+          ) : null}
         </FormField>
         <FormField id="qa-upc" label="Units per case">
           <Input
@@ -192,7 +279,8 @@ function QuickAddForm({
       </div>
 
       <p className="text-xs leading-relaxed text-muted-foreground">
-        Pars, storage areas, and count units can be set on the product page afterward.
+        New categories and subcategories appear in Setup. Pars, storage areas, and count units can be set on the product
+        page afterward.
       </p>
 
       {error ? (

@@ -14,7 +14,8 @@ import {
 } from "@/components/admin/inventory/invoice-controls"
 import { InvoiceFiles, type InvoiceFileRow } from "@/components/admin/inventory/invoice-files"
 import { hasAny } from "@/lib/admin/permissions"
-import { formatDateTime } from "@/lib/inventory/format"
+import { CONTAINER_SIZES, formatDateTime } from "@/lib/inventory/format"
+import type { QuickAddCatalog } from "@/components/admin/inventory/quick-add-product-dialog"
 import { num, type InvoiceLine, type InvoiceStatus, type PaymentStatus } from "@/lib/inventory/invoices"
 
 export const metadata = {
@@ -90,8 +91,16 @@ export default async function InvoicePage({ params }: { params: Promise<{ id: st
   })
   const linkedIds = linkedOrders.map((o) => o.id)
 
-  const [{ data: lines }, { data: vendorItems }, { data: products }, { data: history }, { data: orderLines }, signed] =
-    await Promise.all([
+  const [
+    { data: lines },
+    { data: vendorItems },
+    { data: products },
+    { data: history },
+    { data: orderLines },
+    signed,
+    { data: categories },
+    { data: subcategories },
+  ] = await Promise.all([
       supabase
         .from("invoice_lines")
         .select(
@@ -121,7 +130,25 @@ export default async function InvoicePage({ params }: { params: Promise<{ id: st
       invoice.file_path
         ? supabase.storage.from("invoices").createSignedUrl(invoice.file_path, 60 * 60)
         : Promise.resolve({ data: null }),
+      supabase.from("inventory_categories").select("id, name").eq("is_active", true).order("sort_order"),
+      supabase
+        .from("inventory_subcategories")
+        .select("id, category_id, name")
+        .eq("is_active", true)
+        .order("sort_order")
+        .order("name"),
     ])
+
+  const sizeByKey = new Map<string, string>()
+  for (const s of [...CONTAINER_SIZES, ...(products ?? []).map((p) => p.container_size as string)]) {
+    const key = s?.trim().toLowerCase()
+    if (key && !sizeByKey.has(key)) sizeByKey.set(key, s.trim())
+  }
+  const catalog: QuickAddCatalog = {
+    categories: categories ?? [],
+    subcategories: subcategories ?? [],
+    containerSizes: [...sizeByKey.values()].sort((a, b) => a.localeCompare(b, undefined, { numeric: true })),
+  }
 
   const codeByProduct = new Map((vendorItems ?? []).map((v) => [v.product_id as string, v.vendor_item_code as string | null]))
   const lastPrice: Record<
@@ -276,6 +303,7 @@ export default async function InvoicePage({ params }: { params: Promise<{ id: st
         fileName={invoice.file_name ?? "Invoice"}
         controls={controls}
         vendorName={vendor?.name ?? "Vendor"}
+        catalog={catalog}
       />
     </AdminShell>
   )

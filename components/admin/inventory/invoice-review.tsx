@@ -27,7 +27,7 @@ import {
   reopenInvoice,
   saveInvoiceReview,
 } from "@/app/admin/inventory/invoice-actions"
-import { QuickAddProductDialog, type QuickAddSeed } from "@/components/admin/inventory/quick-add-product-dialog"
+import { QuickAddProductDialog, type QuickAddCatalog, type QuickAddSeed } from "@/components/admin/inventory/quick-add-product-dialog"
 
 const InvoicePdfViewer = dynamic(() => import("./invoice-pdf-viewer"), {
   ssr: false,
@@ -183,11 +183,13 @@ export function InvoiceReview({
   fileName,
   controls,
   vendorName,
+  catalog,
 }: {
   invoice: ReviewInvoice
   lines: InvoiceLine[]
   products: ProductOption[]
   vendorName: string
+  catalog: QuickAddCatalog
   lastPrice: Record<string, LastPrice>
   received: Record<string, { received_qty: number | null; ordered_qty: number | null }>
   pdfUrl: string | null
@@ -417,6 +419,7 @@ export function InvoiceReview({
     <QuickAddProductDialog
       invoiceId={invoice.id}
       vendorName={vendorName}
+      catalog={catalog}
       seed={quickAdd?.seed ?? null}
       onOpenChange={(open) => {
         if (!open) setQuickAdd(null)

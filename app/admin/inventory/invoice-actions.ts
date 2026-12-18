@@ -4,6 +4,8 @@ import { revalidatePath } from "next/cache"
 import { z } from "zod"
 import { getAdminSession } from "@/lib/admin/guard"
 import { INVOICE_LINE_TYPES, INVOICE_MAX_BYTES } from "@/lib/inventory/invoices"
+import type { BarCategory } from "@/lib/inventory/format"
+import { slugify } from "@/lib/inventory/item-setup"
 import { saveProduct } from "./actions"
 
 type Result = { ok: boolean; error?: string; id?: string }
@@ -259,9 +261,29 @@ export type QuickAddedProduct = {
   vendor_item_code: string | null
 }
 
+const newName = z
+  .string()
+  .transform((v) => v.trim().replace(/\s+/g, " "))
+  .pipe(z.string().max(80, "Category names are 80 characters or fewer."))
+  .nullable()
+  .transform((v) => v || null)
+
+/** The legacy product type drives the Item ID code; derive it from the category picked. */
+function legacyCategory(categorySlug: string | null, subName: string | null): BarCategory {
+  const s = (subName ?? "").toLowerCase()
+  if (s.includes("beer")) return "Beer"
+  if (s.includes("wine")) return "Wine"
+  if (s.includes("liquor") || s.includes("spirit")) return "Liquor"
+  if (s.includes("cocktail")) return "RTD Cocktail"
+  if (s.includes("mixer")) return "Mixer"
+  if (categorySlug === "nonalcoholic") return "NA Beverage"
+  return "Other"
+}
+
 /**
  * Creates a catalog product from an unmatched invoice line. The vendor comes
  * from the invoice, and saveProduct does the full validation and Item ID.
+ * A new category, subcategory, or container size can be created inline.
  */
 export async function quickAddInvoiceProduct(
   input: unknown,
@@ -271,7 +293,10 @@ export async function quickAddInvoiceProduct(
       invoiceId: uuid,
       brand: z.string(),
       name: z.string(),
-      category: z.string(),
+      categoryId: z.number().int().positive().nullable(),
+      newCategory: newName,
+      subcategoryId: z.number().int().positive().nullable(),
+      newSubcategory: newName,
       container_size: z.string(),
       units_per_case: z.number(),
       order_unit: z.enum(["case", "each", "either"], { error: "Choose how this product is ordered." }),
@@ -299,12 +324,99 @@ export async function quickAddInvoiceProduct(
     return { ok: false, error: "Reopen the invoice before adding products to it." }
   }
 
+  if (!v.categoryId && !v.newCategory) return { ok: false, error: "Choose or add a category." }
+
+  // Resolve the category, reusing an existing one with the same name.
+  let category: { id: number; slug: string } | null = null
+  if (v.categoryId) {
+    const { data } = await supabase.from("inventory_categories").select("id, slug").eq("id", v.categoryId).maybeSingle()
+    if (!data) return { ok: false, error: "That category no longer exists." }
+    category = data
+  } else if (v.newCategory) {
+    const { data: existing } = await supabase
+      .from("inventory_categories")
+      .select("id, slug")
+      .ilike("name", v.newCategory.replace(/[%_\\]/g, "\\$&"))
+      .maybeSingle()
+    if (existing) {
+      category = existing
+    } else {
+      const slug = slugify(v.newCategory)
+      if (slug.length < 2) return { ok: false, error: "Use at least two letters or numbers in the category name." }
+      const { data: last } = await supabase
+        .from("inventory_categories")
+        .select("sort_order")
+        .order("sort_order", { ascending: false })
+        .limit(1)
+        .maybeSingle()
+      const { data, error } = await supabase
+        .from("inventory_categories")
+        .insert({ name: v.newCategory, slug, sort_order: (last?.sort_order ?? 0) + 1 })
+        .select("id, slug")
+        .single()
+      if (error) {
+        return { ok: false, error: error.code === "23505" ? "A category with that name already exists." : "Couldn't add the category." }
+      }
+      category = data
+    }
+  }
+  if (!category) return { ok: false, error: "Choose or add a category." }
+
+  let subcategory: { id: number; name: string } | null = null
+  if (v.subcategoryId) {
+    const { data } = await supabase
+      .from("inventory_subcategories")
+      .select("id, name")
+      .eq("id", v.subcategoryId)
+      .eq("category_id", category.id)
+      .maybeSingle()
+    if (!data) return { ok: false, error: "That subcategory isn't part of the chosen category." }
+    subcategory = data
+  } else if (v.newSubcategory) {
+    const { data: existing } = await supabase
+      .from("inventory_subcategories")
+      .select("id, name")
+      .eq("category_id", category.id)
+      .ilike("name", v.newSubcategory.replace(/[%_\\]/g, "\\$&"))
+      .maybeSingle()
+    if (existing) {
+      subcategory = existing
+    } else {
+      const { data: last } = await supabase
+        .from("inventory_subcategories")
+        .select("sort_order")
+        .eq("category_id", category.id)
+        .order("sort_order", { ascending: false })
+        .limit(1)
+        .maybeSingle()
+      const { data, error } = await supabase
+        .from("inventory_subcategories")
+        .insert({ category_id: category.id, name: v.newSubcategory, sort_order: (last?.sort_order ?? 0) + 1 })
+        .select("id, name")
+        .single()
+      if (error) return { ok: false, error: "Couldn't add the subcategory." }
+      subcategory = data
+    }
+  }
+
+  // Reuse an existing container size's spelling when only the case differs.
+  let containerSize = v.container_size.trim().replace(/\s+/g, " ")
+  if (containerSize) {
+    const { data: sizeMatch } = await supabase
+      .from("bar_products")
+      .select("container_size")
+      .ilike("container_size", containerSize.replace(/[%_\\]/g, "\\$&"))
+      .limit(1)
+      .maybeSingle()
+    if (sizeMatch?.container_size) containerSize = sizeMatch.container_size as string
+  }
+
   const saved = await saveProduct({
     vendor_id: invoice.vendor_id,
     brand: v.brand,
     name: v.name,
-    category: v.category,
-    container_size: v.container_size,
+    category: legacyCategory(category.slug, subcategory?.name ?? null),
+    container_size: containerSize,
     units_per_case: v.units_per_case,
     order_unit: v.order_unit,
     status: "carry",
@@ -313,8 +425,14 @@ export async function quickAddInvoiceProduct(
   })
   if (!saved.ok || !saved.id) return { ok: false, error: saved.error ?? "Couldn't add the product." }
 
-  let code = v.vendor_item_code
   let warning: string | undefined
+  const { error: catError } = await supabase
+    .from("bar_products")
+    .update({ category_id: category.id, subcategory_id: subcategory?.id ?? null })
+    .eq("id", saved.id)
+  if (catError) warning = "The product was added, but its category couldn't be saved. Set it on the product page."
+
+  let code = v.vendor_item_code
   if (code) {
     const { error } = await supabase.from("vendor_products").insert({
       product_id: saved.id,
@@ -323,14 +441,16 @@ export async function quickAddInvoiceProduct(
     })
     if (error) {
       warning =
-        error.code === "23505"
+        (warning ? `${warning} ` : "") +
+        (error.code === "23505"
           ? `Item # ${code} is already assigned to another product for this vendor, so it wasn't saved on the new product.`
-          : "The product was added, but its item # couldn't be saved."
+          : "The product was added, but its item # couldn't be saved.")
       code = null
     }
   }
 
-  const size = v.container_size.trim().replace(/\s+/g, " ")
+  revalidate()
+  const size = containerSize
   return {
     ok: true,
     id: saved.id,
