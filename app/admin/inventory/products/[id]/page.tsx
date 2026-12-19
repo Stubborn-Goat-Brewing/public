@@ -78,11 +78,11 @@ export default async function ProductHistoryPage({ params }: { params: Promise<{
     { data: itemAreaRows },
     { count: movementCount },
   ] = await Promise.all([
-    supabase.from("inventory_categories").select("id, name, default_frequency, is_active").order("sort_order"),
+    supabase.from("inventory_categories").select("id, name, default_frequency, is_active").order("name"),
     supabase
       .from("inventory_subcategories")
       .select("id, category_id, name, code, is_active, frequency_override")
-      .order("sort_order"),
+      .order("name"),
     supabase
       .from("item_units")
       .select("id, name, factor, is_purchase_unit, is_count_unit, weight_unit, tare_weight, full_weight, sort_order")

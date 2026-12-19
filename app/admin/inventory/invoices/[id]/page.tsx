@@ -130,12 +130,11 @@ export default async function InvoicePage({ params }: { params: Promise<{ id: st
       invoice.file_path
         ? supabase.storage.from("invoices").createSignedUrl(invoice.file_path, 60 * 60)
         : Promise.resolve({ data: null }),
-      supabase.from("inventory_categories").select("id, name").eq("is_active", true).order("sort_order"),
+      supabase.from("inventory_categories").select("id, name").eq("is_active", true).order("name"),
       supabase
         .from("inventory_subcategories")
         .select("id, category_id, name")
         .eq("is_active", true)
-        .order("sort_order")
         .order("name"),
     ])
 

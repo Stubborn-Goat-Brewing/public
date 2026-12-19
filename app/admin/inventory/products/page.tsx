@@ -30,11 +30,11 @@ export default async function ProductsPage() {
       .order("brand"),
     supabase.from("locations").select("id, name, is_active").order("sort_order"),
     supabase.from("vendors").select("id, name, code, is_active").order("name"),
-    supabase.from("inventory_categories").select("id, name, default_frequency, is_active").order("sort_order"),
+    supabase.from("inventory_categories").select("id, name, default_frequency, is_active").order("name"),
     supabase
       .from("inventory_subcategories")
       .select("id, category_id, name, code, is_active, frequency_override")
-      .order("sort_order"),
+      .order("name"),
   ])
 
   const categories: CategoryOption[] = (setupCats ?? []).map((c) => ({

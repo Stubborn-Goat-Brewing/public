@@ -20,12 +20,10 @@ export default async function InventorySetupPage() {
       supabase
         .from("inventory_categories")
         .select("id, name, default_kind, default_frequency, sort_order, is_active")
-        .order("sort_order")
         .order("name"),
       supabase
         .from("inventory_subcategories")
         .select("id, category_id, name, code, frequency_override, sort_order, is_active")
-        .order("sort_order")
         .order("name"),
       supabase
         .from("storage_areas")

@@ -61,7 +61,7 @@ export async function CountV2Page({
       )
       .eq("count_id", countId)
       .order("sort_order"),
-    supabase.from("inventory_categories").select("id, name").order("sort_order"),
+    supabase.from("inventory_categories").select("id, name").order("name"),
   ])
 
   if (error) {
