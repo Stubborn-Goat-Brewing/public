@@ -21,7 +21,7 @@ type ProductRow = {
   item_kind: "consumable" | "reusable"
   base_unit: string
   category_id: number | null
-  inventory_categories: { name: string; sort_order: number } | null
+  inventory_categories: { name: string } | null
   inventory_subcategories: { name: string } | null
   item_units: { name: string; factor: number }[]
 }
@@ -43,7 +43,7 @@ export default async function StockPage() {
     supabase
       .from("bar_products")
       .select(
-        "id, brand, name, status, item_kind, base_unit, category_id, inventory_categories(name, sort_order), inventory_subcategories(name), item_units!item_units_product_id_fkey(name, factor)",
+        "id, brand, name, status, item_kind, base_unit, category_id, inventory_categories(name), inventory_subcategories(name), item_units!item_units_product_id_fkey(name, factor)",
       )
       .order("sort_order")
       .order("brand"),
@@ -72,7 +72,6 @@ export default async function StockPage() {
     kind: p.item_kind,
     baseUnit: isBaseUnit(p.base_unit) ? p.base_unit : "each",
     category: p.inventory_categories?.name ?? "Uncategorized",
-    categorySort: p.inventory_categories?.sort_order ?? 99,
     subcategory: p.inventory_subcategories?.name ?? null,
     units: p.item_units.map((u) => ({ name: u.name, factor: Number(u.factor) })),
     balances: balanceRows

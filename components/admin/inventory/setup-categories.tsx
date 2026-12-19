@@ -24,7 +24,6 @@ export interface SetupSubcategory {
   name: string
   code: string
   frequency_override: Frequency | null
-  sort_order: number
   is_active: boolean
   item_count: number
 }
@@ -34,7 +33,6 @@ export interface SetupCategory {
   name: string
   default_kind: ItemKind
   default_frequency: Frequency
-  sort_order: number
   is_active: boolean
   item_count: number
   subcategories: SetupSubcategory[]
@@ -64,7 +62,6 @@ export function SetupCategories({ categories }: { categories: SetupCategory[] })
               name: "",
               default_kind: "consumable",
               default_frequency: "weekly",
-              sort_order: categories.length + 1,
               is_active: true,
             }}
             onDone={() => setAdding(false)}
@@ -118,7 +115,7 @@ function CategoryCard({ category, open, onToggle }: { category: SetupCategory; o
   )
 }
 
-type CategoryDraft = Pick<SetupCategory, "name" | "default_kind" | "default_frequency" | "sort_order" | "is_active"> & {
+type CategoryDraft = Pick<SetupCategory, "name" | "default_kind" | "default_frequency" | "is_active"> & {
   id: number | null
 }
 
@@ -143,7 +140,6 @@ function CategoryFields({
         name: draft.name,
         defaultKind: draft.default_kind,
         defaultFrequency: draft.default_frequency,
-        sortOrder: draft.sort_order,
         isActive: draft.is_active,
       })
       if (!result.ok) return void toast.error(result.error ?? "Couldn't save.")
@@ -248,7 +244,6 @@ function SubcategoryList({ category }: { category: SetupCategory }) {
               name: "",
               code: "",
               frequency_override: null,
-              sort_order: category.subcategories.length + 1,
               is_active: true,
               item_count: 0,
             }}
@@ -288,7 +283,6 @@ function SubcategoryRow({
         name: draft.name,
         code: draft.code,
         frequencyOverride: draft.frequency_override,
-        sortOrder: draft.sort_order,
         isActive: draft.is_active,
       })
       if (!result.ok) return void toast.error(result.error ?? "Couldn't save.")

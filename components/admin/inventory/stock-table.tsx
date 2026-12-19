@@ -46,7 +46,6 @@ export interface StockItem {
   kind: "consumable" | "reusable"
   baseUnit: BaseUnit
   category: string
-  categorySort: number
   subcategory: string | null
   units: ItemUnit[]
   balances: StockBalance[]
@@ -82,10 +81,7 @@ export function StockTable({
   const [action, setAction] = useState<{ item: StockItem; mode: MovementMode } | null>(null)
 
   const categories = useMemo(
-    () =>
-      [...new Map(items.map((i) => [i.category, i.categorySort])).entries()]
-        .sort((a, b) => a[1] - b[1])
-        .map(([name]) => name),
+    () => [...new Set(items.map((i) => i.category))].sort((a, b) => a.localeCompare(b)),
     [items],
   )
 
@@ -107,7 +103,7 @@ export function StockTable({
       })
       .filter((r) => showEmpty || r.byCondition.size > 0 || r.item.status !== "discontinue")
       .filter((r) => showEmpty || [...r.byCondition.values()].some((v) => v !== 0))
-      .sort((a, b) => a.item.categorySort - b.item.categorySort || a.item.name.localeCompare(b.item.name))
+      .sort((a, b) => a.item.category.localeCompare(b.item.category) || a.item.name.localeCompare(b.item.name))
   }, [items, locationId, category, query, showEmpty])
 
   const lastCount = locationId === ALL ? null : lastCountByLocation[Number(locationId)]

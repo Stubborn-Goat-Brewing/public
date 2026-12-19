@@ -330,15 +330,9 @@ export async function quickAddInvoiceProduct(
     } else {
       const slug = slugify(v.newCategory)
       if (slug.length < 2) return { ok: false, error: "Use at least two letters or numbers in the category name." }
-      const { data: last } = await supabase
-        .from("inventory_categories")
-        .select("sort_order")
-        .order("sort_order", { ascending: false })
-        .limit(1)
-        .maybeSingle()
       const { data, error } = await supabase
         .from("inventory_categories")
-        .insert({ name: v.newCategory, slug, sort_order: (last?.sort_order ?? 0) + 1 })
+        .insert({ name: v.newCategory, slug })
         .select("id, slug")
         .single()
       if (error) {
@@ -369,16 +363,9 @@ export async function quickAddInvoiceProduct(
     if (existing) {
       subcategory = existing
     } else {
-      const { data: last } = await supabase
-        .from("inventory_subcategories")
-        .select("sort_order")
-        .eq("category_id", category.id)
-        .order("sort_order", { ascending: false })
-        .limit(1)
-        .maybeSingle()
       const { data, error } = await supabase
         .from("inventory_subcategories")
-        .insert({ category_id: category.id, name: v.newSubcategory, sort_order: (last?.sort_order ?? 0) + 1 })
+        .insert({ category_id: category.id, name: v.newSubcategory })
         .select("id, name")
         .single()
       if (error) return { ok: false, error: "Couldn't add the subcategory." }

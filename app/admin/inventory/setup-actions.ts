@@ -44,7 +44,6 @@ const categorySchema = z.object({
   name: name(80),
   defaultKind: z.enum(ITEM_KINDS),
   defaultFrequency: z.enum(FREQUENCIES),
-  sortOrder,
   isActive: z.boolean(),
 })
 
@@ -58,7 +57,6 @@ export async function saveCategory(input: unknown): Promise<Result> {
     name: v.name,
     default_kind: v.defaultKind,
     default_frequency: v.defaultFrequency,
-    sort_order: v.sortOrder,
     is_active: v.isActive,
     updated_at: new Date().toISOString(),
   }
@@ -90,7 +88,6 @@ const subcategorySchema = z.object({
     .nullable()
     .refine((c) => c === null || /^[A-Z][A-Z0-9]{1,2}$/.test(c), "Codes are 2–3 characters: a letter, then letters or numbers."),
   frequencyOverride: z.enum(FREQUENCIES).nullable(),
-  sortOrder,
   isActive: z.boolean(),
 })
 
@@ -107,7 +104,6 @@ export async function saveSubcategory(input: unknown): Promise<Result> {
     // Left blank on a new subcategory, the database picks a free code from the name.
     code: v.code,
     frequency_override: v.frequencyOverride,
-    sort_order: v.sortOrder,
     is_active: v.isActive,
     updated_at: new Date().toISOString(),
   }
