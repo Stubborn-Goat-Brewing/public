@@ -1,5 +1,5 @@
 import type { LucideIcon } from "lucide-react"
-import { CalendarDays, ClipboardList, Settings, Truck } from "lucide-react"
+import { BarChart3, CalendarDays, ClipboardList, Settings, Truck } from "lucide-react"
 import { COUNTS_VIEW, INVENTORY_VIEW, hasAny, type Permission } from "@/lib/admin/permissions"
 
 export interface WorkflowPage {
@@ -54,7 +54,6 @@ export const ADMIN_WORKFLOWS: AdminWorkflow[] = [
       { href: "/admin/inventory/counts", label: "Counts", permission: COUNTS_VIEW },
       { href: "/admin/inventory/checklists", label: "Checklists", permission: COUNTS_VIEW },
       { href: "/admin/inventory/products", label: "Products", permission: ["inventory.manage"] },
-      { href: "/admin/inventory/reports", label: "Reports", permission: INVENTORY_VIEW },
       { href: "/admin/inventory/setup", label: "Setup", permission: ["inventory.manage"] },
     ],
   },
@@ -70,6 +69,15 @@ export const ADMIN_WORKFLOWS: AdminWorkflow[] = [
       { href: "/admin/inventory/invoices", label: "Invoices", permission: ["orders.manage"] },
       { href: "/admin/inventory/vendors", label: "Vendors", permission: ["inventory.manage"] },
     ],
+  },
+  {
+    id: "reports",
+    label: "Reports",
+    description: "Stock, counts, ordering, and invoice reports in one place, with CSV downloads for spreadsheets or your accountant.",
+    icon: BarChart3,
+    home: "/admin/inventory/reports",
+    permission: INVENTORY_VIEW,
+    pages: [{ href: "/admin/inventory/reports", label: "All reports", permission: INVENTORY_VIEW }],
   },
 ]
 
