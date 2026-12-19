@@ -161,6 +161,33 @@ export async function saveStorageArea(input: unknown): Promise<Result> {
   return done([SETUP_PATH, "/admin/inventory/stock"], data.id)
 }
 
+export async function deleteStorageArea(input: unknown): Promise<Result> {
+  const session = await managerSession()
+  if (!session) return DENIED
+  const parsed = z.object({ id: z.string().uuid() }).safeParse(input)
+  if (!parsed.success) return invalid(parsed.error)
+  const { id } = parsed.data
+
+  // Deleting would blank the area on stock, count, and receipt history, so areas with history are kept.
+  const historyTables = ["stock_movements", "inventory_count_entries", "inventory_count_lines", "po_receipt_lines"] as const
+  const checks = await Promise.all(
+    historyTables.map((t) => session.supabase.from(t).select("area_id", { count: "exact", head: true }).eq("area_id", id)),
+  )
+  const failed = checks.find((c) => c.error)
+  if (failed?.error) return dbError(failed.error)
+  if (checks.some((c) => (c.count ?? 0) > 0)) {
+    return {
+      ok: false,
+      error: "This area has stock, count, or receiving history, so it can't be deleted. Turn off Active to hide it instead.",
+    }
+  }
+
+  const { data, error } = await session.supabase.from("storage_areas").delete().eq("id", id).select("id")
+  if (error) return dbError(error)
+  if (!data?.length) return { ok: false, error: "That storage area no longer exists." }
+  return done([SETUP_PATH, "/admin/inventory/stock"])
+}
+
 /* ---------- Item setup ---------- */
 
 const optionalDays = z.number().int().min(0).max(3650).nullable()

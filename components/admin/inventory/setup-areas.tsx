@@ -1,15 +1,25 @@
 "use client"
 
 import { useState, useTransition } from "react"
-import { Plus } from "lucide-react"
+import { Plus, Trash2 } from "lucide-react"
 import { toast } from "sonner"
+import {
+  AlertDialog,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+  AlertDialogTrigger,
+} from "@/components/ui/alert-dialog"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Switch } from "@/components/ui/switch"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
-import { saveStorageArea } from "@/app/admin/inventory/setup-actions"
+import { deleteStorageArea, saveStorageArea } from "@/app/admin/inventory/setup-actions"
 import { AREA_TYPES, AREA_TYPE_LABELS, type AreaType } from "@/lib/inventory/item-setup"
 
 export interface SetupArea {
@@ -166,7 +176,53 @@ function AreaRow({ initial, onDone }: { initial: SetupArea; onDone?: () => void 
             Cancel
           </Button>
         ) : null}
+        {!isNew ? <DeleteAreaButton area={initial} /> : null}
       </div>
     </form>
+  )
+}
+
+function DeleteAreaButton({ area }: { area: SetupArea }) {
+  const [open, setOpen] = useState(false)
+  const [pending, start] = useTransition()
+
+  function remove() {
+    start(async () => {
+      const result = await deleteStorageArea({ id: area.id })
+      if (!result.ok) {
+        setOpen(false)
+        return void toast.error(result.error ?? "Couldn't delete.")
+      }
+      toast.success(`${area.name} deleted.`)
+      setOpen(false)
+    })
+  }
+
+  return (
+    <AlertDialog open={open} onOpenChange={setOpen}>
+      <AlertDialogTrigger asChild>
+        <Button type="button" variant="ghost" size="icon" className="text-muted-foreground hover:text-destructive">
+          <Trash2 className="size-4" aria-hidden="true" />
+          <span className="sr-only">Delete {area.name}</span>
+        </Button>
+      </AlertDialogTrigger>
+      <AlertDialogContent>
+        <AlertDialogHeader>
+          <AlertDialogTitle>Delete {area.name}?</AlertDialogTitle>
+          <AlertDialogDescription>
+            {area.item_count > 0
+              ? `${area.item_count} ${area.item_count === 1 ? "item is" : "items are"} assigned to this area and will be unassigned. `
+              : ""}
+            Routine checks for this area are removed too. This can&apos;t be undone.
+          </AlertDialogDescription>
+        </AlertDialogHeader>
+        <AlertDialogFooter>
+          <AlertDialogCancel disabled={pending}>Cancel</AlertDialogCancel>
+          <Button variant="destructive" onClick={remove} disabled={pending}>
+            {pending ? "Deleting…" : "Delete"}
+          </Button>
+        </AlertDialogFooter>
+      </AlertDialogContent>
+    </AlertDialog>
   )
 }
