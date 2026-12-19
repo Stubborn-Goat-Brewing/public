@@ -1,7 +1,7 @@
 "use client"
 
 import { useState, useTransition } from "react"
-import { Plus, Trash2 } from "lucide-react"
+import { GripVertical, Plus, Trash2 } from "lucide-react"
 import { toast } from "sonner"
 import {
   AlertDialog,
@@ -19,7 +19,7 @@ import { Label } from "@/components/ui/label"
 import { Switch } from "@/components/ui/switch"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
-import { deleteStorageArea, saveStorageArea } from "@/app/admin/inventory/setup-actions"
+import { deleteStorageArea, reorderStorageAreas, saveStorageArea } from "@/app/admin/inventory/setup-actions"
 import { AREA_TYPES, AREA_TYPE_LABELS, type AreaType } from "@/lib/inventory/item-setup"
 
 export interface SetupArea {
@@ -60,16 +60,119 @@ export function SetupAreas({
 
 function SiteAreas({ locationId, areas }: { locationId: number; areas: SetupArea[] }) {
   const [adding, setAdding] = useState(false)
+  const [order, setOrder] = useState(() => areas.map((a) => a.id))
+  const [syncedAreas, setSyncedAreas] = useState(areas)
+  const [armedId, setArmedId] = useState<string | null>(null)
+  const [draggingId, setDraggingId] = useState<string | null>(null)
+  const [announcement, setAnnouncement] = useState("")
+  const [, startSave] = useTransition()
+
+  if (syncedAreas !== areas) {
+    setSyncedAreas(areas)
+    setOrder(areas.map((a) => a.id))
+  }
+
+  const byId = new Map(areas.map((a) => [a.id, a]))
+  const ordered = order.map((id) => byId.get(id)).filter((a): a is SetupArea => Boolean(a))
+
+  function persist(next: string[], previous: string[]) {
+    startSave(async () => {
+      const result = await reorderStorageAreas({ locationId, ids: next })
+      if (!result.ok) {
+        setOrder(previous)
+        toast.error(result.error ?? "Couldn't save the new order.")
+      }
+    })
+  }
+
+  function moveTo(id: string, targetIndex: number) {
+    const from = order.indexOf(id)
+    if (from === -1 || targetIndex < 0 || targetIndex >= order.length || from === targetIndex) return
+    const next = [...order]
+    next.splice(from, 1)
+    next.splice(targetIndex, 0, id)
+    const previous = order
+    setOrder(next)
+    const name = byId.get(id)?.name ?? "Area"
+    setAnnouncement(`${name} moved to position ${targetIndex + 1} of ${next.length}.`)
+    persist(next, previous)
+  }
+
+  function handleDragOver(e: React.DragEvent, overId: string) {
+    if (!draggingId || draggingId === overId) return
+    e.preventDefault()
+    e.dataTransfer.dropEffect = "move"
+    const from = order.indexOf(draggingId)
+    const to = order.indexOf(overId)
+    if (from === -1 || to === -1) return
+    const next = [...order]
+    next.splice(from, 1)
+    next.splice(to, 0, draggingId)
+    setOrder(next)
+  }
+
   return (
     <div className="flex flex-col gap-3">
+      <p className="text-sm text-muted-foreground">
+        Drag areas by the handle to set the walk order used for counts. With a keyboard, focus the handle and use
+        the arrow keys.
+      </p>
       <ul className="flex flex-col divide-y divide-border rounded-lg border border-border bg-card">
-        {areas.length === 0 ? <li className="p-4 text-sm text-muted-foreground">No storage areas yet.</li> : null}
-        {areas.map((a) => (
-          <li key={a.id} className="p-4">
-            <AreaRow initial={a} />
+        {ordered.length === 0 ? <li className="p-4 text-sm text-muted-foreground">No storage areas yet.</li> : null}
+        {ordered.map((a, index) => (
+          <li
+            key={a.id}
+            draggable={armedId === a.id}
+            onDragStart={(e) => {
+              setDraggingId(a.id)
+              e.dataTransfer.effectAllowed = "move"
+              e.dataTransfer.setData("text/plain", a.id)
+              e.currentTarget.dataset.startOrder = order.join(",")
+            }}
+            onDragOver={(e) => handleDragOver(e, a.id)}
+            onDrop={(e) => e.preventDefault()}
+            onDragEnd={(e) => {
+              const startOrder = e.currentTarget.dataset.startOrder?.split(",") ?? order
+              setDraggingId(null)
+              setArmedId(null)
+              if (startOrder.join(",") !== order.join(",")) {
+                setAnnouncement(`${a.name} moved to position ${order.indexOf(a.id) + 1} of ${order.length}.`)
+                persist(order, startOrder)
+              }
+            }}
+            className={`flex items-start gap-3 p-4 transition-opacity ${draggingId === a.id ? "opacity-50" : ""}`}
+          >
+            <button
+              type="button"
+              className="mt-7 flex size-8 shrink-0 cursor-grab items-center justify-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring active:cursor-grabbing"
+              aria-label={`Reorder ${a.name}, position ${index + 1} of ${ordered.length}`}
+              aria-describedby={`area-reorder-help-${locationId}`}
+              onPointerDown={() => setArmedId(a.id)}
+              onPointerUp={() => setArmedId(null)}
+              onKeyDown={(e) => {
+                if (e.key === "ArrowUp") {
+                  e.preventDefault()
+                  moveTo(a.id, index - 1)
+                } else if (e.key === "ArrowDown") {
+                  e.preventDefault()
+                  moveTo(a.id, index + 1)
+                }
+              }}
+            >
+              <GripVertical className="size-4" aria-hidden="true" />
+            </button>
+            <div className="min-w-0 flex-1">
+              <AreaRow initial={a} sortOrder={index + 1} />
+            </div>
           </li>
         ))}
       </ul>
+      <span id={`area-reorder-help-${locationId}`} className="sr-only">
+        Use the up and down arrow keys to move this area.
+      </span>
+      <span className="sr-only" aria-live="polite">
+        {announcement}
+      </span>
       {adding ? (
         <div className="rounded-lg border border-dashed border-border bg-card p-4">
           <AreaRow
@@ -82,6 +185,7 @@ function SiteAreas({ locationId, areas }: { locationId: number; areas: SetupArea
               is_active: true,
               item_count: 0,
             }}
+            sortOrder={ordered.length + 1}
             onDone={() => setAdding(false)}
           />
         </div>
@@ -95,7 +199,15 @@ function SiteAreas({ locationId, areas }: { locationId: number; areas: SetupArea
   )
 }
 
-function AreaRow({ initial, onDone }: { initial: SetupArea; onDone?: () => void }) {
+function AreaRow({
+  initial,
+  sortOrder,
+  onDone,
+}: {
+  initial: SetupArea
+  sortOrder: number
+  onDone?: () => void
+}) {
   const [draft, setDraft] = useState(initial)
   const [pending, start] = useTransition()
   const isNew = initial.id === ""
@@ -109,7 +221,7 @@ function AreaRow({ initial, onDone }: { initial: SetupArea; onDone?: () => void 
         locationId: draft.location_id,
         name: draft.name,
         areaType: draft.area_type,
-        sortOrder: draft.sort_order,
+        sortOrder,
         isActive: draft.is_active,
       })
       if (!result.ok) return void toast.error(result.error ?? "Couldn't save.")
@@ -146,18 +258,6 @@ function AreaRow({ initial, onDone }: { initial: SetupArea; onDone?: () => void 
             ))}
           </SelectContent>
         </Select>
-      </div>
-      <div className="flex w-full flex-col gap-1.5 sm:w-24">
-        <Label htmlFor={`${prefix}-order`}>Walk order</Label>
-        <Input
-          id={`${prefix}-order`}
-          type="number"
-          inputMode="numeric"
-          min={0}
-          max={9999}
-          value={draft.sort_order}
-          onChange={(e) => setDraft({ ...draft, sort_order: Number(e.target.value) || 0 })}
-        />
       </div>
       <div className="flex h-9 items-center gap-2">
         <Switch

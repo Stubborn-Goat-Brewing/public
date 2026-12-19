@@ -161,6 +161,41 @@ export async function saveStorageArea(input: unknown): Promise<Result> {
   return done([SETUP_PATH, "/admin/inventory/stock"], data.id)
 }
 
+export async function reorderStorageAreas(input: unknown): Promise<Result> {
+  const session = await managerSession()
+  if (!session) return DENIED
+  const parsed = z
+    .object({ locationId: z.number().int().positive(), ids: z.array(z.string().uuid()).min(1).max(500) })
+    .safeParse(input)
+  if (!parsed.success) return invalid(parsed.error)
+  const { locationId, ids } = parsed.data
+  if (new Set(ids).size !== ids.length) return { ok: false, error: "Each area can appear only once." }
+
+  const { data: existing, error: readError } = await session.supabase
+    .from("storage_areas")
+    .select("id")
+    .eq("location_id", locationId)
+  if (readError) return dbError(readError)
+  const siteIds = new Set((existing ?? []).map((a) => a.id as string))
+  if (siteIds.size !== ids.length || ids.some((id) => !siteIds.has(id))) {
+    return { ok: false, error: "The area list changed. Refresh the page and try again." }
+  }
+
+  const now = new Date().toISOString()
+  const results = await Promise.all(
+    ids.map((id, i) =>
+      session.supabase
+        .from("storage_areas")
+        .update({ sort_order: i + 1, updated_at: now })
+        .eq("id", id)
+        .eq("location_id", locationId),
+    ),
+  )
+  const failed = results.find((r) => r.error)
+  if (failed?.error) return dbError(failed.error)
+  return done([SETUP_PATH, "/admin/inventory/stock"])
+}
+
 export async function deleteStorageArea(input: unknown): Promise<Result> {
   const session = await managerSession()
   if (!session) return DENIED
