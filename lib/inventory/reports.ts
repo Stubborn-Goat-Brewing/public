@@ -2,6 +2,7 @@ import type { SupabaseClient } from "@supabase/supabase-js"
 import { hasAny, INVENTORY_VIEW, type Permission } from "@/lib/admin/permissions"
 import { CONDITION_LABELS, DECREASE_LABELS, type StockCondition } from "@/lib/inventory/stock"
 import { INVENTORY_TZ } from "@/lib/inventory/format"
+import { displayUnitOf, isBaseUnit } from "@/lib/inventory/units"
 
 export type CellValue = string | number | null
 
@@ -51,7 +52,10 @@ interface ProductInfo {
   label: string
   category: string
   kind: string
+  /** The unit quantities are shown in: a bottle for liquor and wine, otherwise the base unit. */
   baseUnit: string
+  /** Base units in one display unit, e.g. 750 for a 750 mL bottle. */
+  perUnit: number
   status: string
   expiryWarningDays: number | null
 }
@@ -76,7 +80,9 @@ async function loadProducts(supabase: SupabaseClient) {
   const rows = check(
     await supabase
       .from("bar_products")
-      .select("id, brand, name, status, item_kind, base_unit, expiry_warning_days, inventory_categories(name)")
+      .select(
+        "id, brand, name, status, item_kind, base_unit, count_unit_id, expiry_warning_days, inventory_categories(name), item_units!item_units_product_id_fkey(id, name, factor)",
+      )
       .order("sort_order")
       .order("brand"),
   ) as unknown as {
@@ -86,23 +92,39 @@ async function loadProducts(supabase: SupabaseClient) {
     status: string
     item_kind: string
     base_unit: string
+    count_unit_id: string | null
     expiry_warning_days: number | null
     inventory_categories: { name: string } | null
+    item_units: { id: string; name: string; factor: number }[] | null
   }[]
   return new Map<string, ProductInfo>(
-    rows.map((p) => [
-      p.id,
-      {
-        id: p.id,
-        label: [p.brand, p.name].filter(Boolean).join(" "),
-        category: p.inventory_categories?.name ?? "Uncategorized",
-        kind: p.item_kind,
-        baseUnit: p.base_unit,
-        status: p.status,
-        expiryWarningDays: p.expiry_warning_days,
-      },
-    ]),
+    rows.map((p) => {
+      const units = (p.item_units ?? []).map((u) => ({ id: u.id, name: u.name, factor: Number(u.factor) }))
+      const display = isBaseUnit(p.base_unit)
+        ? displayUnitOf({ baseUnit: p.base_unit, units, countUnitName: units.find((u) => u.id === p.count_unit_id)?.name })
+        : null
+      return [
+        p.id,
+        {
+          id: p.id,
+          label: [p.brand, p.name].filter(Boolean).join(" "),
+          category: p.inventory_categories?.name ?? "Uncategorized",
+          kind: p.item_kind,
+          baseUnit: display?.name ?? p.base_unit,
+          perUnit: display?.factor ?? 1,
+          status: p.status,
+          expiryWarningDays: p.expiry_warning_days,
+        },
+      ]
+    }),
   )
+}
+
+/** A base quantity in the item's display unit: bottles to the tenth for liquor and wine. */
+function qtyIn(p: ProductInfo | undefined, qtyBase: number | null) {
+  if (qtyBase === null) return null
+  if (!p || p.perUnit === 1) return round(qtyBase)
+  return round(qtyBase / p.perUnit, 1)
 }
 
 async function loadNames(supabase: SupabaseClient) {
@@ -144,14 +166,14 @@ async function stockReport(ctx: Ctx): Promise<ReportResult> {
       const p = products.get(g.product)
       const held = Object.entries(g.byCondition)
         .filter(([c, q]) => c !== "usable" && q)
-        .map(([c, q]) => `${CONDITION_LABELS[c as StockCondition]} ${round(q as number)}`)
+        .map(([c, q]) => `${CONDITION_LABELS[c as StockCondition]} ${qtyIn(p, q as number)}`)
         .join("; ")
       return {
         item: p?.label ?? "Unknown item",
         category: p?.category ?? "",
         kind: p?.kind === "reusable" ? "Reusable" : "Consumable",
         location: names.location.get(g.location) ?? "",
-        usable: round(g.byCondition.usable ?? 0),
+        usable: qtyIn(p, g.byCondition.usable ?? 0),
         held: held || null,
         unit: p?.baseUnit ?? "",
       }
@@ -179,7 +201,7 @@ export async function lowStockRows(ctx: Ctx) {
   if (ctx.locationId) q = q.eq("location_id", ctx.locationId)
   const [settings, products, names, balances] = await Promise.all([q, loadProducts(ctx.supabase), loadNames(ctx.supabase), loadBalances(ctx)])
   const usable = sumBy(balances, (b) => `${b.product_id}:${b.location_id}`, (b) => b.condition === "usable")
-  const rows: { item: string; location: string; usable: number; threshold: number | null; target: number | null; unit: string; status: "Out" | "Low" }[] = []
+  const rows: { item: string; location: string; usable: number | null; threshold: number | null; target: number | null; unit: string; status: "Out" | "Low" }[] = []
   for (const s of check(settings) as { product_id: string; location_id: number; low_stock_threshold: number | null; target_qty_base: number | null; par_level: number | null }[]) {
     const p = products.get(s.product_id)
     if (!p || p.status !== "carry") continue
@@ -190,9 +212,9 @@ export async function lowStockRows(ctx: Ctx) {
     rows.push({
       item: p.label,
       location: names.location.get(s.location_id) ?? "",
-      usable: qty,
-      threshold,
-      target: n(s.target_qty_base),
+      usable: qtyIn(p, qty),
+      threshold: qtyIn(p, threshold),
+      target: qtyIn(p, n(s.target_qty_base)),
       unit: p.baseUnit,
       status,
     })
@@ -291,7 +313,8 @@ async function outstandingReport(ctx: Ctx): Promise<ReportResult> {
         const o = orderById.get(l.purchase_order_id)
         const p = products.get(l.product_id)
         const ordered = Number(l.ordered_base)
-        const u = orderedUnit(unitByLine.get(l.line_id), ordered, p?.baseUnit ?? "")
+        const raw = orderedUnit(unitByLine.get(l.line_id), ordered, p?.baseUnit ?? "")
+        const u = raw.factor === 1 && raw.label === p?.baseUnit ? { label: raw.label, factor: p.perUnit } : raw
         return {
           order: o ? `#${o.order_number}` : "",
           ordered_on: o?.ordering_completed_at ?? null,
@@ -330,7 +353,7 @@ export async function expiryRows(ctx: Ctx) {
       days_left: daysLeft,
       received_on: lot.received_on,
       opened_on: lot.opened_on,
-      qty,
+      qty: qtyIn(p, qty),
       unit: p?.baseUnit ?? "",
     })
   }
@@ -382,7 +405,7 @@ async function adjustmentsReport(ctx: Ctx): Promise<ReportResult> {
       item: p?.label ?? "Unknown item",
       location: names.location.get(m.location_id) ?? "",
       condition: CONDITION_LABELS[m.condition] ?? m.condition,
-      qty: round(Number(m.qty_base)),
+      qty: qtyIn(p, Number(m.qty_base)),
       unit: p?.baseUnit ?? "",
       cost,
       reason: [m.reason, m.notes].filter(Boolean).join(" · ") || null,
@@ -430,9 +453,9 @@ async function discrepanciesReport(ctx: Ctx): Promise<ReportResult> {
         date: c.count_date,
         location: names.location.get(c.location_id) ?? "",
         item: p?.label ?? "Unknown item",
-        expected: round(expected),
-        counted: round(counted),
-        difference: round(counted - expected),
+        expected: qtyIn(p, expected),
+        counted: qtyIn(p, counted),
+        difference: qtyIn(p, counted - expected),
         pct: expected === 0 ? null : round(((counted - expected) / expected) * 100, 1),
         unit: p?.baseUnit ?? "",
         flag: l.flag,
@@ -522,9 +545,9 @@ async function valuationReport(ctx: Ctx): Promise<ReportResult> {
         item: p?.label ?? "Unknown item",
         category: p?.category ?? "",
         location: names.location.get(Number(loc)) ?? "",
-        qty: round(qty),
+        qty: qtyIn(p, qty),
         unit: p?.baseUnit ?? "",
-        unit_cost: round(cost, 4),
+        unit_cost: round(cost === null ? null : cost * (p?.perUnit ?? 1), 4),
         value,
         cost_source: c ? `${c.source === "receipt" ? "Receipt" : "Invoice"} ${c.cost_date.slice(0, 10)}` : "No cost on file",
       }
