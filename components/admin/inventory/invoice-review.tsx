@@ -229,8 +229,7 @@ export function InvoiceReview({
 
   /** Choosing a product fills any blank fields from the catalog and the last approved price. */
   function selectProduct(key: string, productId: string, justAdded?: ProductOption) {
-    setDraft((prev) =>
-      prev.map((l) => {
+    const next = draft.map((l) => {
         if (l.key !== key) return l
         const patch: Partial<DraftLine> = { product_id: productId, match_source: productId ? "manual" : null }
         const product = productId ? (justAdded ?? productById.get(productId)) : undefined
@@ -268,9 +267,28 @@ export function InvoiceReview({
           if (patch.quantity) filled = true
         }
         return { ...withPricing(l, patch), prefilled: filled }
-      }),
-    )
+      })
+    setDraft(next)
     setDirty(true)
+    if (editable) autosave(next)
+  }
+
+  function autosave(lines: DraftLine[]) {
+    const payload = buildPayload(lines)
+    if (!payload) {
+      toast.error("Product chosen, but some amounts aren't valid numbers. Fix them, then click Save.")
+      return
+    }
+    startTransition(async () => {
+      const saved = await saveInvoiceReview(payload)
+      if (!saved?.ok) {
+        toast.error(saved?.error ?? "Couldn't save the product choice.")
+        return
+      }
+      setDirty(false)
+      toast.success("Product saved.")
+      router.refresh()
+    })
   }
 
   function addLine() {
@@ -325,8 +343,8 @@ export function InvoiceReview({
   const totalDiff = reconcile.diff
   const unmatched = draft.filter((l) => l.line_type === "product" && !l.product_id).length
 
-  function buildPayload() {
-    const parsedLines = draft.map((l) => ({
+  function buildPayload(lines: DraftLine[] = draft) {
+    const parsedLines = lines.map((l) => ({
       line_type: l.line_type,
       vendor_item_code: l.vendor_item_code.trim() || null,
       description: l.description.trim(),
