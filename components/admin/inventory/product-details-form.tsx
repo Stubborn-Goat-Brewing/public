@@ -18,11 +18,9 @@ import {
   type ItemSetupFieldValues,
 } from "./item-setup-form"
 import {
-  BAR_CATEGORIES,
   CONTAINER_SIZES,
   ORDER_UNIT_RULES,
   ORDER_UNIT_RULE_LABEL,
-  type BarCategory,
   type OrderUnitRule,
   type ProductStatus,
 } from "@/lib/inventory/format"
@@ -39,7 +37,10 @@ export interface ProductRow {
   order_unit: OrderUnitRule
   vendor: string
   vendor_id: string
-  category: BarCategory
+  /** Mirrors the subcategory name; kept on counts and orders for grouping. */
+  category: string
+  category_id: number | null
+  subcategory_id: number | null
   status: ProductStatus
   notes: string | null
   bar_product_locations: { location_id: number; is_stocked: boolean; par_level: number }[]
@@ -63,6 +64,7 @@ export function ProductDetailsForm({
   brands,
   sizes,
   setupCategories,
+  subcategoryCode,
   onCancel,
   onSaved,
 }: {
@@ -73,6 +75,8 @@ export function ProductDetailsForm({
   sizes: string[]
   /** When adding a product, also collects item setup (category, subcategory, counting, dates). */
   setupCategories?: CategoryOption[]
+  /** Code of the existing product's subcategory, for previewing a regenerated Item ID. */
+  subcategoryCode?: string
   onCancel?: () => void
   onSaved?: () => void
 }) {
@@ -84,7 +88,6 @@ export function ProductDetailsForm({
     vendor_id: product?.vendor_id ?? "",
     brand: product?.brand ?? "",
     name: product?.name ?? "",
-    category: product?.category ?? ("Liquor" as BarCategory),
     container_size: product?.container_size ?? "",
     units_per_case: String(product?.units_per_case ?? 1),
     order_unit: product?.order_unit ?? ("case" as OrderUnitRule),
@@ -124,14 +127,19 @@ export function ProductDetailsForm({
     setForm((f) => ({ ...f, container_size: product?.container_size ?? "" }))
   }
 
+  const codeForId = withSetup
+    ? setupCategories
+        ?.find((c) => c.id === setup.categoryId)
+        ?.subcategories.find((s) => s.id === setup.subcategoryId)?.code
+    : subcategoryCode
+
   // Show the saved Item ID until a field it is built from changes. The server
   // generates the final value and adds a number if another product has it.
   const idInputsUnchanged =
     product &&
     product.vendor_id === form.vendor_id &&
-    product.category === form.category &&
     product.name.trim().toLowerCase() === form.name.trim().toLowerCase()
-  const itemId = idInputsUnchanged ? product.sku : buildItemId(vendorCode, form.category, form.name)
+  const itemId = idInputsUnchanged ? product.sku : buildItemId(vendorCode, codeForId, form.name)
 
   const set = (key: keyof typeof form) => (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>) =>
     setForm((f) => ({ ...f, [key]: e.target.value }))
@@ -142,10 +150,15 @@ export function ProductDetailsForm({
       toast.error("Choose a category.")
       return
     }
+    if (withSetup && !setup.subcategoryId) {
+      toast.error("Choose a subcategory.")
+      return
+    }
     startTransition(async () => {
       const result = await saveProduct({
         id: product?.id,
         ...form,
+        subcategory_id: withSetup ? (setup.subcategoryId ?? undefined) : undefined,
         units_per_case: Number(form.units_per_case),
         locations: pars.map((p) => ({
           location_id: p.location_id,
@@ -222,15 +235,6 @@ export function ProductDetailsForm({
         </Field>
         <Field id="p-name" label="Product name" className="sm:col-span-2">
           <Input id="p-name" required maxLength={160} value={form.name} onChange={set("name")} />
-        </Field>
-        <Field id="p-category" label="Product type" hint="Used to build the Item ID.">
-          <select id="p-category" className={SELECT_CLASS} value={form.category} onChange={set("category")}>
-            {BAR_CATEGORIES.map((c) => (
-              <option key={c} value={c}>
-                {c}
-              </option>
-            ))}
-          </select>
         </Field>
         <Field
           id="p-size"
@@ -368,7 +372,7 @@ export function ProductDetailsForm({
       <Field
         id="p-sku"
         label="Item ID"
-        hint="Generated from vendor, category, and product name. A number is added if another product already has it."
+        hint="Generated from vendor, subcategory, and product name. A number is added if another product already has it."
       >
         <Input
           id="p-sku"
@@ -377,7 +381,7 @@ export function ProductDetailsForm({
           aria-live="polite"
           className="bg-muted font-mono text-muted-foreground"
           value={itemId}
-          placeholder="Fills in as you enter vendor, category, and name"
+          placeholder="Fills in as you enter vendor, subcategory, and name"
         />
       </Field>
 

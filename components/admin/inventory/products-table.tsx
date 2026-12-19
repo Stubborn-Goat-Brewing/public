@@ -15,13 +15,7 @@ import {
   type ProductRow,
   type VendorOption,
 } from "./product-details-form"
-import {
-  BAR_CATEGORIES,
-  ORDER_UNIT_RULE_LABEL,
-  sizeOptionsFrom,
-  type BarCategory,
-  type ProductStatus,
-} from "@/lib/inventory/format"
+import { ORDER_UNIT_RULE_LABEL, sizeOptionsFrom, type ProductStatus } from "@/lib/inventory/format"
 
 export type { ProductRow, VendorOption }
 
@@ -42,7 +36,7 @@ export function ProductsTable({
 }) {
   const [query, setQuery] = useState("")
   const [status, setStatus] = useState<"all" | ProductStatus>("carry")
-  const [category, setCategory] = useState<"all" | BarCategory>("all")
+  const [category, setCategory] = useState("all")
   const [adding, setAdding] = useState(false)
 
   const brands = useMemo(() => [...new Set(products.map((p) => p.brand))].sort(), [products])
@@ -50,7 +44,8 @@ export function ProductsTable({
 
   const filtered = products.filter((p) => {
     if (status !== "all" && p.status !== status) return false
-    if (category !== "all" && p.category !== category) return false
+    if (category.startsWith("c:") && p.category_id !== Number(category.slice(2))) return false
+    if (category.startsWith("s:") && p.subcategory_id !== Number(category.slice(2))) return false
     const q = query.trim().toLowerCase()
     return !q || `${p.sku} ${p.brand} ${p.name} ${p.vendor}`.toLowerCase().includes(q)
   })
@@ -74,12 +69,17 @@ export function ProductsTable({
           <option value="discontinue">Discontinue</option>
           <option value="all">All statuses</option>
         </select>
-        <select aria-label="Filter by category" className={SELECT_CLASS} value={category} onChange={(e) => setCategory(e.target.value as typeof category)}>
+        <select aria-label="Filter by category" className={SELECT_CLASS} value={category} onChange={(e) => setCategory(e.target.value)}>
           <option value="all">All categories</option>
-          {BAR_CATEGORIES.map((c) => (
-            <option key={c} value={c}>
-              {c}
-            </option>
+          {categories.map((c) => (
+            <optgroup key={c.id} label={c.name}>
+              <option value={`c:${c.id}`}>All {c.name.toLowerCase()}</option>
+              {c.subcategories.map((s) => (
+                <option key={s.id} value={`s:${s.id}`}>
+                  {s.name}
+                </option>
+              ))}
+            </optgroup>
           ))}
         </select>
         <Button onClick={() => setAdding(true)}>

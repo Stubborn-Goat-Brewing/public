@@ -1,14 +1,3 @@
-export const BAR_CATEGORIES = [
-  "Beer",
-  "Wine",
-  "Liquor",
-  "RTD Cocktail",
-  "NA Beverage",
-  "Mixer",
-  "Other",
-] as const
-export type BarCategory = (typeof BAR_CATEGORIES)[number]
-
 /** Matches the Container Size dropdown on the spreadsheet's Bar Products tab. */
 export const CONTAINER_SIZES = [
   "12 OZ",

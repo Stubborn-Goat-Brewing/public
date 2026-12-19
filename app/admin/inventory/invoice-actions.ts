@@ -4,7 +4,6 @@ import { revalidatePath } from "next/cache"
 import { z } from "zod"
 import { getAdminSession } from "@/lib/admin/guard"
 import { INVOICE_LINE_TYPES, INVOICE_MAX_BYTES } from "@/lib/inventory/invoices"
-import type { BarCategory } from "@/lib/inventory/format"
 import { slugify } from "@/lib/inventory/item-setup"
 import { saveProduct } from "./actions"
 
@@ -268,18 +267,6 @@ const newName = z
   .nullable()
   .transform((v) => v || null)
 
-/** The legacy product type drives the Item ID code; derive it from the category picked. */
-function legacyCategory(categorySlug: string | null, subName: string | null): BarCategory {
-  const s = (subName ?? "").toLowerCase()
-  if (s.includes("beer")) return "Beer"
-  if (s.includes("wine")) return "Wine"
-  if (s.includes("liquor") || s.includes("spirit")) return "Liquor"
-  if (s.includes("cocktail")) return "RTD Cocktail"
-  if (s.includes("mixer")) return "Mixer"
-  if (categorySlug === "nonalcoholic") return "NA Beverage"
-  return "Other"
-}
-
 /**
  * Creates a catalog product from an unmatched invoice line. The vendor comes
  * from the invoice, and saveProduct does the full validation and Item ID.
@@ -399,6 +386,8 @@ export async function quickAddInvoiceProduct(
     }
   }
 
+  if (!subcategory) return { ok: false, error: "Choose or add a subcategory." }
+
   // Reuse an existing container size's spelling when only the case differs.
   let containerSize = v.container_size.trim().replace(/\s+/g, " ")
   if (containerSize) {
@@ -415,7 +404,7 @@ export async function quickAddInvoiceProduct(
     vendor_id: invoice.vendor_id,
     brand: v.brand,
     name: v.name,
-    category: legacyCategory(category.slug, subcategory?.name ?? null),
+    subcategory_id: subcategory.id,
     container_size: containerSize,
     units_per_case: v.units_per_case,
     order_unit: v.order_unit,
@@ -426,11 +415,6 @@ export async function quickAddInvoiceProduct(
   if (!saved.ok || !saved.id) return { ok: false, error: saved.error ?? "Couldn't add the product." }
 
   let warning: string | undefined
-  const { error: catError } = await supabase
-    .from("bar_products")
-    .update({ category_id: category.id, subcategory_id: subcategory?.id ?? null })
-    .eq("id", saved.id)
-  if (catError) warning = "The product was added, but its category couldn't be saved. Set it on the product page."
 
   let code = v.vendor_item_code
   if (code) {

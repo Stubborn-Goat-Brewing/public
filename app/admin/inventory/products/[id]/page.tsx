@@ -81,7 +81,7 @@ export default async function ProductHistoryPage({ params }: { params: Promise<{
     supabase.from("inventory_categories").select("id, name, default_frequency, is_active").order("sort_order"),
     supabase
       .from("inventory_subcategories")
-      .select("id, category_id, name, is_active, frequency_override")
+      .select("id, category_id, name, code, is_active, frequency_override")
       .order("sort_order"),
     supabase
       .from("item_units")
@@ -284,6 +284,7 @@ export default async function ProductHistoryPage({ params }: { params: Promise<{
             vendors={(vendors ?? []) as VendorOption[]}
             brands={brandOptions}
             sizes={sizeOptions}
+            subcategoryCode={(setupSubs ?? []).find((s) => s.id === product.subcategory_id)?.code}
           />
         </div>
       </section>

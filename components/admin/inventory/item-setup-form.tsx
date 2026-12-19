@@ -67,7 +67,7 @@ export interface CategoryOption {
   name: string
   default_frequency: Frequency
   is_active: boolean
-  subcategories: { id: number; name: string; is_active: boolean; frequency_override: Frequency | null }[]
+  subcategories: { id: number; name: string; code: string; is_active: boolean; frequency_override: Frequency | null }[]
 }
 
 const NONE = "none"

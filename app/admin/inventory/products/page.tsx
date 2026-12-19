@@ -24,7 +24,7 @@ export default async function ProductsPage() {
     supabase
       .from("bar_products")
       .select(
-        "id, sku, brand, name, container_size, units_per_case, order_unit, vendor, vendor_id, category, status, notes, bar_product_locations(location_id, is_stocked, par_level)",
+        "id, sku, brand, name, container_size, units_per_case, order_unit, vendor, vendor_id, category, category_id, subcategory_id, status, notes, bar_product_locations(location_id, is_stocked, par_level)",
       )
       .order("sort_order")
       .order("brand"),
@@ -33,7 +33,7 @@ export default async function ProductsPage() {
     supabase.from("inventory_categories").select("id, name, default_frequency, is_active").order("sort_order"),
     supabase
       .from("inventory_subcategories")
-      .select("id, category_id, name, is_active, frequency_override")
+      .select("id, category_id, name, code, is_active, frequency_override")
       .order("sort_order"),
   ])
 

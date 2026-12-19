@@ -1,15 +1,3 @@
-import type { BarCategory } from "./format"
-
-export const CATEGORY_CODES: Record<BarCategory, string> = {
-  Beer: "BR",
-  Wine: "WN",
-  Liquor: "LQ",
-  "RTD Cocktail": "RT",
-  "NA Beverage": "NA",
-  Mixer: "MX",
-  Other: "OT",
-}
-
 const VOWELS = /[AEIOU]/
 
 function skeleton(word: string): string {
@@ -43,11 +31,11 @@ export function abbreviateProductName(name: string): string {
   return abbr
 }
 
-/** "[vendor code]-[category code]-[name abbreviation]", or "" until all parts are known. */
-export function buildItemId(vendorCode: string | undefined, category: BarCategory | undefined, name: string): string {
+/** "[vendor code]-[subcategory code]-[name abbreviation]", or "" until all parts are known. */
+export function buildItemId(vendorCode: string | undefined, subcategoryCode: string | undefined, name: string): string {
   const abbr = abbreviateProductName(name)
-  if (!vendorCode || !category || !abbr) return ""
-  return `${vendorCode}-${CATEGORY_CODES[category]}-${abbr}`
+  if (!vendorCode || !subcategoryCode || !abbr) return ""
+  return `${vendorCode}-${subcategoryCode}-${abbr}`
 }
 
 /** Returns the base ID, or a numbered variant (last letter replaced) when it is already taken. */
