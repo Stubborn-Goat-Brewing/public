@@ -37,7 +37,7 @@ export default async function AdminHomePage({ searchParams }: { searchParams: Pr
         </p>
       </div>
 
-      <ul className="grid gap-4 md:grid-cols-2">
+      <ul className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
         {workflows.map((workflow) => {
           const Icon = workflow.icon
           return (
