@@ -8,6 +8,7 @@ import { Input } from "@/components/ui/input"
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
 import { ProductStatusBadge } from "./status-badge"
+import type { CategoryOption } from "./item-setup-form"
 import {
   ProductDetailsForm,
   type LocationOption,
@@ -32,10 +33,12 @@ export function ProductsTable({
   products,
   locations,
   vendors,
+  categories,
 }: {
   products: ProductRow[]
   locations: Location[]
   vendors: VendorOption[]
+  categories: CategoryOption[]
 }) {
   const [query, setQuery] = useState("")
   const [status, setStatus] = useState<"all" | ProductStatus>("carry")
@@ -175,7 +178,8 @@ export function ProductsTable({
           <DialogHeader>
             <DialogTitle>Add product</DialogTitle>
             <DialogDescription>
-              Start with the basics. Open the product afterward to set up units, storage areas, and vendor item codes.
+              Enter the product details and item setup. Pack sizes, storage areas, and vendor item codes are added on
+              the product page once it exists.
             </DialogDescription>
           </DialogHeader>
           {adding ? (
@@ -185,6 +189,7 @@ export function ProductsTable({
               vendors={vendors}
               brands={brands}
               sizes={sizes}
+              setupCategories={categories}
               onCancel={() => setAdding(false)}
               onSaved={() => setAdding(false)}
             />

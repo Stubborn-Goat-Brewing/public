@@ -10,6 +10,13 @@ import { Label } from "@/components/ui/label"
 import { Switch } from "@/components/ui/switch"
 import { Textarea } from "@/components/ui/textarea"
 import { deleteProduct, saveProduct } from "@/app/admin/inventory/actions"
+import { saveItemSetup } from "@/app/admin/inventory/setup-actions"
+import {
+  ItemSetupFields,
+  NEW_ITEM_SETUP,
+  type CategoryOption,
+  type ItemSetupFieldValues,
+} from "./item-setup-form"
 import {
   BAR_CATEGORIES,
   CONTAINER_SIZES,
@@ -55,6 +62,7 @@ export function ProductDetailsForm({
   vendors,
   brands,
   sizes,
+  setupCategories,
   onCancel,
   onSaved,
 }: {
@@ -63,11 +71,15 @@ export function ProductDetailsForm({
   vendors: VendorOption[]
   brands: string[]
   sizes: string[]
+  /** When adding a product, also collects item setup (category, subcategory, counting, dates). */
+  setupCategories?: CategoryOption[]
   onCancel?: () => void
   onSaved?: () => void
 }) {
   const router = useRouter()
   const [pending, startTransition] = useTransition()
+  const withSetup = !product && !!setupCategories
+  const [setup, setSetup] = useState<ItemSetupFieldValues>(NEW_ITEM_SETUP)
   const [form, setForm] = useState({
     vendor_id: product?.vendor_id ?? "",
     brand: product?.brand ?? "",
@@ -126,6 +138,10 @@ export function ProductDetailsForm({
 
   function submit(e: React.FormEvent) {
     e.preventDefault()
+    if (withSetup && !setup.categoryId) {
+      toast.error("Choose a category.")
+      return
+    }
     startTransition(async () => {
       const result = await saveProduct({
         id: product?.id,
@@ -140,6 +156,17 @@ export function ProductDetailsForm({
       if (!result?.ok) {
         toast.error(result?.error ?? "Could not save product.")
         return
+      }
+      if (withSetup && result.id) {
+        const setupResult = await saveItemSetup({ ...setup, productId: result.id })
+        if (!setupResult.ok) {
+          toast.error(`Product added, but item setup wasn't saved: ${setupResult.error ?? "unknown error"}`, {
+            description: "Finish item setup on the product page.",
+          })
+          onSaved?.()
+          router.push(`/admin/inventory/products/${result.id}`)
+          return
+        }
       }
       toast.success(product ? "Product updated." : "Product added.")
       const removed = result.removedFromOrders ?? []
@@ -196,7 +223,7 @@ export function ProductDetailsForm({
         <Field id="p-name" label="Product name" className="sm:col-span-2">
           <Input id="p-name" required maxLength={160} value={form.name} onChange={set("name")} />
         </Field>
-        <Field id="p-category" label="Category">
+        <Field id="p-category" label="Product type" hint="Used to build the Item ID.">
           <select id="p-category" className={SELECT_CLASS} value={form.category} onChange={set("category")}>
             {BAR_CATEGORIES.map((c) => (
               <option key={c} value={c}>
@@ -321,6 +348,18 @@ export function ProductDetailsForm({
           </p>
         ) : null}
       </fieldset>
+
+      {withSetup ? (
+        <div className="flex flex-col gap-6 rounded-md border border-border p-3">
+          <ItemSetupFields
+            value={setup}
+            onChange={(patch) => setSetup((s) => ({ ...s, ...patch }))}
+            categories={setupCategories}
+            units={[]}
+            baseUnitLocked={false}
+          />
+        </div>
+      ) : null}
 
       <Field id="p-notes" label="Notes">
         <Textarea id="p-notes" rows={2} maxLength={1000} value={form.notes} onChange={set("notes")} />

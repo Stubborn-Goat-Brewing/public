@@ -39,6 +39,29 @@ export interface ItemSetupValues {
   barcode: string | null
 }
 
+export type ItemSetupFieldValues = Omit<ItemSetupValues, "productId">
+
+export type UnitOption = { id: string; name: string; is_count_unit: boolean }
+
+/** Starting values for a new item, matching the bar_products column defaults. */
+export const NEW_ITEM_SETUP: ItemSetupFieldValues = {
+  categoryId: null,
+  subcategoryId: null,
+  itemKind: "consumable",
+  baseUnit: "each",
+  countMethod: "units",
+  countUnitId: null,
+  countFrequency: null,
+  isPerishable: false,
+  trackReceivedDate: false,
+  trackOpenedDate: false,
+  trackExpiryDate: false,
+  shelfLifeDaysAfterReceipt: null,
+  shelfLifeDaysAfterOpening: null,
+  expiryWarningDays: 2,
+  barcode: null,
+}
+
 export interface CategoryOption {
   id: number
   name: string
@@ -57,16 +80,11 @@ export function ItemSetupForm({
 }: {
   initial: ItemSetupValues
   categories: CategoryOption[]
-  units: { id: string; name: string; is_count_unit: boolean }[]
+  units: UnitOption[]
   baseUnitLocked: boolean
 }) {
   const [v, setV] = useState(initial)
   const [pending, start] = useTransition()
-  const set = <K extends keyof ItemSetupValues>(key: K, value: ItemSetupValues[K]) => setV((p) => ({ ...p, [key]: value }))
-
-  const category = categories.find((c) => c.id === v.categoryId)
-  const subcategory = category?.subcategories.find((s) => s.id === v.subcategoryId)
-  const inheritedFrequency = subcategory?.frequency_override ?? category?.default_frequency ?? "weekly"
 
   function submit(e: React.FormEvent) {
     e.preventDefault()
@@ -78,24 +96,69 @@ export function ItemSetupForm({
     })
   }
 
+  return (
+    <form onSubmit={submit} className="flex flex-col gap-6 rounded-lg border border-border bg-card p-4 sm:p-5">
+      <ItemSetupFields
+        value={v}
+        onChange={(patch) => setV((p) => ({ ...p, ...patch }))}
+        categories={categories}
+        units={units}
+        baseUnitLocked={baseUnitLocked}
+        initialCategoryId={initial.categoryId}
+        initialSubcategoryId={initial.subcategoryId}
+      />
+
+      <div className="flex justify-end">
+        <Button type="submit" disabled={pending}>
+          {pending ? "Saving…" : "Save item setup"}
+        </Button>
+      </div>
+    </form>
+  )
+}
+
+/** Classification, counting, and dating fields shared by the item setup form and the Add product dialog. */
+export function ItemSetupFields({
+  value: v,
+  onChange,
+  categories,
+  units,
+  baseUnitLocked,
+  initialCategoryId = null,
+  initialSubcategoryId = null,
+}: {
+  value: ItemSetupFieldValues
+  onChange: (patch: Partial<ItemSetupFieldValues>) => void
+  categories: CategoryOption[]
+  units: UnitOption[]
+  baseUnitLocked: boolean
+  initialCategoryId?: number | null
+  initialSubcategoryId?: number | null
+}) {
+  const set = <K extends keyof ItemSetupFieldValues>(key: K, value: ItemSetupFieldValues[K]) =>
+    onChange({ [key]: value } as Partial<ItemSetupFieldValues>)
+
+  const category = categories.find((c) => c.id === v.categoryId)
+  const subcategory = category?.subcategories.find((s) => s.id === v.subcategoryId)
+  const inheritedFrequency = subcategory?.frequency_override ?? category?.default_frequency ?? "weekly"
   const days = (value: string) => (value === "" ? null : Math.max(0, Math.trunc(Number(value)) || 0))
 
   return (
-    <form onSubmit={submit} className="flex flex-col gap-6 rounded-lg border border-border bg-card p-4 sm:p-5">
+    <>
       <fieldset className="grid gap-4 sm:grid-cols-2">
         <legend className="mb-3 text-sm font-medium text-foreground">Classification</legend>
         <div className="flex flex-col gap-1.5">
           <Label htmlFor="item-category">Category</Label>
           <Select
             value={v.categoryId ? String(v.categoryId) : undefined}
-            onValueChange={(val) => setV((p) => ({ ...p, categoryId: Number(val), subcategoryId: null }))}
+            onValueChange={(val) => onChange({ categoryId: Number(val), subcategoryId: null })}
           >
             <SelectTrigger id="item-category">
               <SelectValue placeholder="Choose a category" />
             </SelectTrigger>
             <SelectContent>
               {categories
-                .filter((c) => c.is_active || c.id === initial.categoryId)
+                .filter((c) => c.is_active || c.id === initialCategoryId)
                 .map((c) => (
                   <SelectItem key={c.id} value={String(c.id)}>
                     {c.name}
@@ -117,7 +180,7 @@ export function ItemSetupForm({
             <SelectContent>
               <SelectItem value={NONE}>None</SelectItem>
               {(category?.subcategories ?? [])
-                .filter((s) => s.is_active || s.id === initial.subcategoryId)
+                .filter((s) => s.is_active || s.id === initialSubcategoryId)
                 .map((s) => (
                   <SelectItem key={s.id} value={String(s.id)}>
                     {s.name}
@@ -131,7 +194,7 @@ export function ItemSetupForm({
           <Select
             value={v.itemKind}
             onValueChange={(val) =>
-              setV((p) => ({ ...p, itemKind: val as ItemKind, isPerishable: val === "reusable" ? false : p.isPerishable }))
+              onChange(val === "reusable" ? { itemKind: "reusable", isPerishable: false } : { itemKind: val as ItemKind })
             }
           >
             <SelectTrigger id="item-kind">
@@ -312,12 +375,6 @@ export function ItemSetupForm({
           </div>
         ) : null}
       </fieldset>
-
-      <div className="flex justify-end">
-        <Button type="submit" disabled={pending}>
-          {pending ? "Saving…" : "Save item setup"}
-        </Button>
-      </div>
-    </form>
+    </>
   )
 }
