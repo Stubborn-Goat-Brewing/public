@@ -22,6 +22,13 @@ export const CONTAINER_SIZES = [
 ] as const
 export type ContainerSize = (typeof CONTAINER_SIZES)[number]
 
+/** Standard container sizes followed by any custom sizes already in use. */
+export function sizeOptionsFrom(existing: string[]) {
+  const known = new Set<string>(CONTAINER_SIZES)
+  const added = [...new Set(existing.filter((s) => s && !known.has(s)))].sort()
+  return [...CONTAINER_SIZES, ...added]
+}
+
 export const PRODUCT_STATUSES = ["carry", "discontinue"] as const
 export type ProductStatus = (typeof PRODUCT_STATUSES)[number]
 

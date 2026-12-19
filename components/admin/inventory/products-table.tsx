@@ -10,12 +10,17 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { ProductStatusBadge } from "./status-badge"
 import {
   ProductDetailsForm,
-  sizeOptionsFrom,
   type LocationOption,
   type ProductRow,
   type VendorOption,
 } from "./product-details-form"
-import { BAR_CATEGORIES, ORDER_UNIT_RULE_LABEL, type BarCategory, type ProductStatus } from "@/lib/inventory/format"
+import {
+  BAR_CATEGORIES,
+  ORDER_UNIT_RULE_LABEL,
+  sizeOptionsFrom,
+  type BarCategory,
+  type ProductStatus,
+} from "@/lib/inventory/format"
 
 export type { ProductRow, VendorOption }
 

@@ -5,7 +5,7 @@ import { AdminShell } from "@/components/admin/admin-shell"
 import { InventoryHeader } from "@/components/admin/inventory/inventory-subnav"
 import { OrderStatusBadge, ProductStatusBadge } from "@/components/admin/inventory/status-badge"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
-import { formatCountDate, formatDate, formatDateTime, type OrderStatus } from "@/lib/inventory/format"
+import { formatCountDate, formatDate, formatDateTime, sizeOptionsFrom, type OrderStatus } from "@/lib/inventory/format"
 import { VendorItemsEditor, type VendorItemRow } from "@/components/admin/inventory/vendor-items-editor"
 import { ProductPriceHistory, type PriceHistoryRow } from "@/components/admin/inventory/product-price-history"
 import { num } from "@/lib/inventory/invoices"
@@ -16,7 +16,6 @@ import { UNIT_CATALOG, isBaseUnit, type BaseUnit } from "@/lib/inventory/units"
 import { orderedUnit } from "@/lib/inventory/reports"
 import {
   ProductDetailsForm,
-  sizeOptionsFrom,
   type LocationOption,
   type ProductRow,
   type VendorOption,

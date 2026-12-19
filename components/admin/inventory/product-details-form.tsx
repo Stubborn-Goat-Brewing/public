@@ -45,12 +45,6 @@ export type LocationOption = { id: number; name: string; is_active: boolean }
 const SELECT_CLASS = "h-10 rounded-md border border-input bg-background px-3 text-sm text-foreground"
 const CUSTOM_SIZE = "__custom__"
 
-export function sizeOptionsFrom(existing: string[]) {
-  const known = new Set<string>(CONTAINER_SIZES)
-  const added = [...new Set(existing.filter((s) => s && !known.has(s)))].sort()
-  return [...CONTAINER_SIZES, ...added]
-}
-
 /**
  * Basic product details: vendor, naming, packaging, status, and par levels.
  * Used inline on the product page and inside the "Add product" dialog.
