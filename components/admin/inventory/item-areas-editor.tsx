@@ -23,14 +23,18 @@ export interface ItemAreaRow {
   station_target_base: number | null
 }
 
+export type DisplayUnit = { name: string; factor: number }
+
 export function ItemAreasEditor({
   productId,
   baseLabel,
+  displayUnit,
   areas,
   assigned,
 }: {
   productId: string
   baseLabel: string
+  displayUnit?: DisplayUnit | null
   areas: AreaOption[]
   assigned: ItemAreaRow[]
 }) {
@@ -72,6 +76,7 @@ export function ItemAreasEditor({
               <AreaRow
                 productId={productId}
                 baseLabel={baseLabel}
+                displayUnit={displayUnit ?? null}
                 label={area ? `${area.location_name} · ${area.name}` : "Unknown area"}
                 initial={row}
               />
@@ -116,16 +121,22 @@ export function ItemAreasEditor({
 function AreaRow({
   productId,
   baseLabel,
+  displayUnit,
   label,
   initial,
 }: {
   productId: string
   baseLabel: string
+  displayUnit: DisplayUnit | null
   label: string
   initial: ItemAreaRow
 }) {
+  const factor = displayUnit?.factor ?? 1
+  const targetLabel = displayUnit ? `${displayUnit.name}s` : baseLabel
   const [shelf, setShelf] = useState(String(initial.shelf_order))
-  const [target, setTarget] = useState(initial.station_target_base === null ? "" : String(initial.station_target_base))
+  const [target, setTarget] = useState(
+    initial.station_target_base === null ? "" : String(Math.round((initial.station_target_base / factor) * 10) / 10),
+  )
   const [pending, start] = useTransition()
   const prefix = `ia-${initial.area_id}`
 
@@ -140,7 +151,7 @@ function AreaRow({
         productId,
         areaId: initial.area_id,
         shelfOrder: Math.max(0, Math.trunc(Number(shelf)) || 0),
-        stationTargetBase: targetValue,
+        stationTargetBase: targetValue === null ? null : Math.round(targetValue * factor * 10_000) / 10_000,
       })
       if (!result.ok) return void toast.error(result.error ?? "Couldn't save.")
       toast.success("Saved.")
@@ -170,7 +181,7 @@ function AreaRow({
         />
       </div>
       <div className="flex w-full flex-col gap-1.5 sm:w-36">
-        <Label htmlFor={`${prefix}-target`}>{`Station target (${baseLabel})`}</Label>
+        <Label htmlFor={`${prefix}-target`}>{`Station target (${targetLabel})`}</Label>
         <Input
           id={`${prefix}-target`}
           type="number"

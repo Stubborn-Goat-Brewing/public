@@ -66,7 +66,19 @@ export type CountEntry =
   | { kind: "weight"; unitName?: string; sealed?: number; grossWeight?: number; weightUnit: BaseUnit }
   | { kind: "volume"; qty: number; unit: BaseUnit }
 
-export type ItemContext = { baseUnit: BaseUnit; units: ItemUnit[]; gramsPerMl?: number }
+export type ItemContext = { baseUnit: BaseUnit; units: ItemUnit[]; gramsPerMl?: number; countUnitName?: string | null }
+
+/**
+ * The container staff think in for volume items (bottles of liquor or wine),
+ * so totals read "3.5 bottle" rather than mL. Prefers the item's count unit,
+ * otherwise its smallest container.
+ */
+export function displayUnitOf(item: ItemContext): ItemUnit | null {
+  if (dimensionOf(item.baseUnit) !== "volume") return null
+  const containers = item.units.filter((u) => u.factor > 1)
+  const preferred = item.countUnitName ? containers.find((u) => u.name === item.countUnitName) : undefined
+  return preferred ?? [...containers].sort((a, b) => a.factor - b.factor)[0] ?? null
+}
 
 function requireNonNegative(n: number | undefined, field: string) {
   if (n === undefined) return 0
@@ -124,6 +136,11 @@ export function entryToBase(entry: CountEntry, item: ItemContext): number {
 
 /** Formats a base quantity using the largest whole packs, e.g. "2 case + 6 each". */
 export function formatBase(qtyBase: number, item: ItemContext): string {
+  const display = displayUnitOf(item)
+  if (display) {
+    const tenths = Math.round((Math.abs(qtyBase) / display.factor) * 10) / 10
+    return (qtyBase < 0 && tenths > 0 ? "−" : "") + `${formatNumber(tenths)} ${display.name}`
+  }
   const baseLabel = UNIT_CATALOG[item.baseUnit].label
   if (qtyBase === 0) return `0 ${baseLabel}`
   const packs = [...item.units].filter((u) => u.factor > 1).sort((a, b) => b.factor - a.factor)

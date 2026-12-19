@@ -29,6 +29,7 @@ import {
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
 import { formatDateTime, formatMoney, formatNumber, type OrderStatus } from "@/lib/inventory/format"
+import { displayUnitOf, formatBase, isBaseUnit } from "@/lib/inventory/units"
 
 export interface PoUnit {
   id: string
@@ -72,6 +73,7 @@ export interface PoReceipt {
     id: string
     label: string
     base_unit: string
+    units: PoUnit[]
     qty_base: number
     condition: string
     unit_cost: number | null
@@ -272,16 +274,23 @@ export function SupplierOrderView({
               </p>
               {r.notes ? <p className="mt-1 text-sm text-muted-foreground">{r.notes}</p> : null}
               <ul className="mt-2 flex flex-col gap-1 text-sm">
-                {r.lines.map((l) => (
+                {r.lines.map((l) => {
+                  const ctx = { baseUnit: isBaseUnit(l.base_unit) ? l.base_unit : "each", units: l.units } as const
+                  const display = displayUnitOf(ctx)
+                  return (
                   <li key={l.id} className="flex flex-wrap gap-x-2 text-foreground">
                     <span>
-                      {formatNumber(l.qty_base)} {l.base_unit} {l.label}
+                      {formatBase(l.qty_base, ctx)} {l.label}
                     </span>
                     <span className="text-muted-foreground">
                       {[
                         l.condition !== "usable" ? l.condition : null,
                         l.is_substitute ? "substitute" : null,
-                        l.unit_cost != null ? `${formatMoney(l.unit_cost)}/${l.base_unit}` : null,
+                        l.unit_cost != null
+                          ? display
+                            ? `${formatMoney(l.unit_cost * display.factor)}/${display.name}`
+                            : `${formatMoney(l.unit_cost)}/${l.base_unit}`
+                          : null,
                         l.area_name,
                         l.notes,
                       ]
@@ -289,7 +298,8 @@ export function SupplierOrderView({
                         .join(" · ")}
                     </span>
                   </li>
-                ))}
+                  )
+                })}
               </ul>
             </article>
           ))}

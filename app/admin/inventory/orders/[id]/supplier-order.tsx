@@ -149,6 +149,7 @@ export async function SupplierOrder({ id, supabase }: { id: string; supabase: Ad
         id: l.id,
         label: product?.label ?? "Item",
         base_unit: product?.base_unit ?? "each",
+        units: product?.units ?? [],
         qty_base: Number(l.qty_base),
         condition: l.condition,
         unit_cost: l.unit_cost == null ? null : Number(l.unit_cost),

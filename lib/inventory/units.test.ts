@@ -55,7 +55,12 @@ describe("convert", () => {
 describe("formatBase", () => {
   it("splits into whole packs and remainder", () => {
     expect(formatBase(54, cans)).toBe("2 case + 6 each")
-    expect(formatBase(2625, vodka)).toBe("3 bottle + 375 mL")
+  })
+  it("shows volume items in bottles to the tenth", () => {
+    expect(formatBase(2625, vodka)).toBe("3.5 bottle")
+    expect(formatBase(9300, vodka)).toBe("12.4 bottle")
+    expect(formatBase(0, vodka)).toBe("0 bottle")
+    expect(formatBase(-375, vodka)).toBe("−0.5 bottle")
   })
 })
 

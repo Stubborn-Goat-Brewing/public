@@ -12,7 +12,7 @@ import { num } from "@/lib/inventory/invoices"
 import { ItemSetupForm, type CategoryOption } from "@/components/admin/inventory/item-setup-form"
 import { ItemUnitsEditor, type ItemUnitRow } from "@/components/admin/inventory/item-units-editor"
 import { ItemAreasEditor, type AreaOption, type ItemAreaRow } from "@/components/admin/inventory/item-areas-editor"
-import { UNIT_CATALOG, isBaseUnit, type BaseUnit } from "@/lib/inventory/units"
+import { UNIT_CATALOG, displayUnitOf, isBaseUnit, type BaseUnit } from "@/lib/inventory/units"
 import { orderedUnit } from "@/lib/inventory/reports"
 import {
   ProductDetailsForm,
@@ -345,6 +345,11 @@ export default async function ProductHistoryPage({ params }: { params: Promise<{
             <ItemAreasEditor
               productId={product.id}
               baseLabel={UNIT_CATALOG[baseUnit].label}
+              displayUnit={displayUnitOf({
+                baseUnit,
+                units: itemUnits,
+                countUnitName: itemUnits.find((u) => u.id === product.count_unit_id)?.name,
+              })}
               areas={areaOptions}
               assigned={itemAreas}
             />
