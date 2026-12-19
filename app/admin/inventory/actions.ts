@@ -394,15 +394,15 @@ export async function deleteProduct(id: unknown): Promise<Result> {
   if (!session) return UNAUTHORIZED
   const parsed = uuid.safeParse(id)
   if (!parsed.success) return invalid(parsed)
-  const { error } = await session.supabase.from("bar_products").delete().eq("id", parsed.data)
+  const { error } = await session.supabase.rpc("delete_product", { p_product_id: parsed.data })
   if (error) {
-    if (error.code === "23503") {
-      return {
-        ok: false,
-        error: "This product has count or order history. Set it to Discontinue instead.",
-      }
-    }
-    return { ok: false, error: error.message }
+  if (error.code === "23503") {
+  return {
+  ok: false,
+  error: "This product is still in use. Set it to Discontinue instead, or merge it into another product.",
+  }
+  }
+  return { ok: false, error: error.message }
   }
   revalidateInventory()
   return { ok: true }

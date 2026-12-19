@@ -326,6 +326,7 @@ function ProductDialog({
 
   function remove() {
     if (!product) return
+    if (!window.confirm(`Delete ${product.name}? This can't be undone.`)) return
     startTransition(async () => {
       const result = await deleteProduct(product.id)
       if (!result?.ok) {
