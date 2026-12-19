@@ -14,9 +14,16 @@ import { ItemUnitsEditor, type ItemUnitRow } from "@/components/admin/inventory/
 import { ItemAreasEditor, type AreaOption, type ItemAreaRow } from "@/components/admin/inventory/item-areas-editor"
 import { UNIT_CATALOG, isBaseUnit, type BaseUnit } from "@/lib/inventory/units"
 import { orderedUnit } from "@/lib/inventory/reports"
+import {
+  ProductDetailsForm,
+  sizeOptionsFrom,
+  type LocationOption,
+  type ProductRow,
+  type VendorOption,
+} from "@/components/admin/inventory/product-details-form"
 
 export const metadata = {
-  title: "Product History | Admin",
+  title: "Edit Product | Admin",
   robots: { index: false, follow: false },
 }
 
@@ -58,7 +65,7 @@ export default async function ProductHistoryPage({ params }: { params: Promise<{
   const { data: product } = await supabase
     .from("bar_products")
     .select(
-      "id, sku, brand, name, container_size, units_per_case, vendor, vendor_id, status, category_id, subcategory_id, item_kind, base_unit, count_method, count_unit_id, count_frequency, is_perishable, track_received_date, track_opened_date, track_expiry_date, shelf_life_days_after_receipt, shelf_life_days_after_opening, expiry_warning_days, barcode",
+      "id, sku, brand, name, container_size, units_per_case, order_unit, category, notes, bar_product_locations(location_id, is_stocked, par_level), vendor, vendor_id, status, category_id, subcategory_id, item_kind, base_unit, count_method, count_unit_id, count_frequency, is_perishable, track_received_date, track_opened_date, track_expiry_date, shelf_life_days_after_receipt, shelf_life_days_after_opening, expiry_warning_days, barcode",
     )
     .eq("id", id)
     .maybeSingle()
@@ -108,7 +115,7 @@ export default async function ProductHistoryPage({ params }: { params: Promise<{
       )
       .eq("product_id", id)
       .limit(500),
-    supabase.from("locations").select("id, name"),
+    supabase.from("locations").select("id, name, is_active").order("sort_order"),
     supabase
       .from("vendor_products")
       .select("id, vendor_id, vendor_item_code, notes, vendors(name)")
@@ -122,8 +129,11 @@ export default async function ProductHistoryPage({ params }: { params: Promise<{
       .order("invoice_date", { ascending: false })
       .order("created_at", { ascending: false })
       .limit(500),
-    supabase.from("vendors").select("id, name").order("name"),
+    supabase.from("vendors").select("id, name, code, is_active").order("name"),
   ])
+  const { data: catalogRows } = await supabase.from("bar_products").select("brand, container_size")
+  const brandOptions = [...new Set((catalogRows ?? []).map((r) => r.brand as string).filter(Boolean))].sort()
+  const sizeOptions = sizeOptionsFrom((catalogRows ?? []).map((r) => r.container_size as string))
 
   const relName = (rel: unknown, key: string) =>
     ((Array.isArray(rel) ? rel[0] : rel) as Record<string, string | null> | null)?.[key] ?? null
@@ -257,6 +267,27 @@ export default async function ProductHistoryPage({ params }: { params: Promise<{
         }
         actions={<ProductStatusBadge status={product.status} />}
       />
+
+      <section aria-labelledby="details-heading" className="mb-10 flex flex-col gap-3">
+        <div>
+          <h2 id="details-heading" className="text-lg font-semibold text-foreground">
+            Details
+          </h2>
+          <p className="text-pretty text-sm leading-relaxed text-muted-foreground">
+            Vendor, packaging, status, and par levels. Changes apply to the next count; counts in progress keep the par
+            they started with.
+          </p>
+        </div>
+        <div className="rounded-lg border border-border p-4">
+          <ProductDetailsForm
+            product={product as unknown as ProductRow}
+            locations={(locations ?? []) as LocationOption[]}
+            vendors={(vendors ?? []) as VendorOption[]}
+            brands={brandOptions}
+            sizes={sizeOptions}
+          />
+        </div>
+      </section>
 
       <section aria-labelledby="setup-heading" className="mb-10 flex flex-col gap-3">
         <div>
