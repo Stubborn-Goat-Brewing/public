@@ -19,18 +19,21 @@ export interface ReportResult {
   summary?: { label: string; value: string }[]
 }
 
+export const REPORT_GROUPS = ["Inventory", "Ordering"] as const
+export type ReportGroup = (typeof REPORT_GROUPS)[number]
+
 export const REPORTS = [
-  { key: "stock", label: "Stock on hand", description: "Usable and held stock per item and location.", permission: INVENTORY_VIEW, ranged: false },
-  { key: "low", label: "Low and out", description: "Stocked items at or below their low-stock threshold.", permission: INVENTORY_VIEW, ranged: false },
-  { key: "outstanding", label: "On order", description: "Ordered quantities not yet received.", permission: ["orders.manage"], ranged: false },
-  { key: "expiry", label: "Expiry", description: "Lots with stock that are expired or expiring soon.", permission: INVENTORY_VIEW, ranged: false },
-  { key: "adjustments", label: "Waste and adjustments", description: "Waste, breakage, loss, and count adjustments.", permission: ["inventory.manage", "inventory.adjust"], ranged: true },
-  { key: "discrepancies", label: "Count discrepancies", description: "Counted lines that differed from the expected quantity.", permission: ["inventory.manage"], ranged: true },
-  { key: "overdue", label: "Overdue counts", description: "Scheduled count routines past their due date.", permission: INVENTORY_VIEW, ranged: false },
-  { key: "valuation", label: "Valuation", description: "Usable stock at the latest known cost, split by consumable and reusable.", permission: ["inventory.manage", "orders.manage"], ranged: false },
-  { key: "prices", label: "Price changes", description: "Supplier cost history from approved invoices.", permission: ["orders.manage"], ranged: true },
-  { key: "invoices", label: "Invoice follow-up", description: "Unpaid, overdue, flagged, or unlinked invoices.", permission: ["orders.manage"], ranged: false },
-] as const satisfies readonly { key: string; label: string; description: string; permission: readonly Permission[]; ranged: boolean }[]
+  { key: "stock", group: "Inventory", label: "Stock on hand", description: "Usable and held stock per item and location.", permission: INVENTORY_VIEW, ranged: false },
+  { key: "low", group: "Inventory", label: "Low and out", description: "Stocked items at or below their low-stock threshold.", permission: INVENTORY_VIEW, ranged: false },
+  { key: "expiry", group: "Inventory", label: "Expiry", description: "Lots with stock that are expired or expiring soon.", permission: INVENTORY_VIEW, ranged: false },
+  { key: "valuation", group: "Inventory", label: "Valuation", description: "Usable stock at the latest known cost, split by consumable and reusable.", permission: ["inventory.manage", "orders.manage"], ranged: false },
+  { key: "adjustments", group: "Inventory", label: "Waste and adjustments", description: "Waste, breakage, loss, and count adjustments.", permission: ["inventory.manage", "inventory.adjust"], ranged: true },
+  { key: "discrepancies", group: "Inventory", label: "Count discrepancies", description: "Counted lines that differed from the expected quantity.", permission: ["inventory.manage"], ranged: true },
+  { key: "overdue", group: "Inventory", label: "Overdue counts", description: "Scheduled count routines past their due date.", permission: INVENTORY_VIEW, ranged: false },
+  { key: "outstanding", group: "Ordering", label: "On order", description: "Ordered quantities not yet received.", permission: ["orders.manage"], ranged: false },
+  { key: "prices", group: "Ordering", label: "Price changes", description: "Supplier cost history from approved invoices.", permission: ["orders.manage"], ranged: true },
+  { key: "invoices", group: "Ordering", label: "Invoice follow-up", description: "Unpaid, overdue, flagged, or unlinked invoices.", permission: ["orders.manage"], ranged: false },
+] as const satisfies readonly { key: string; group: ReportGroup; label: string; description: string; permission: readonly Permission[]; ranged: boolean }[]
 
 export type ReportKey = (typeof REPORTS)[number]["key"]
 export const RANGES = [30, 90, 365] as const

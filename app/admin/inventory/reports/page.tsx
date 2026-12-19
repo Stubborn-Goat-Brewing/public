@@ -5,7 +5,7 @@ import { INVENTORY_VIEW } from "@/lib/admin/permissions"
 import { AdminShell } from "@/components/admin/admin-shell"
 import { InventoryHeader } from "@/components/admin/inventory/inventory-subnav"
 import { ReportTable } from "@/components/admin/inventory/report-table"
-import { loadReport, parseRange, RANGES, visibleReports, type ReportResult } from "@/lib/inventory/reports"
+import { loadReport, parseRange, RANGES, REPORT_GROUPS, visibleReports, type ReportResult } from "@/lib/inventory/reports"
 import { cn } from "@/lib/utils"
 
 export const metadata = {
@@ -53,26 +53,38 @@ export default async function ReportsPage({ searchParams }: { searchParams: Prom
       <InventoryHeader title="Reports" description="Pick a report, narrow it down, and download it as a CSV for spreadsheets or your accountant." />
 
       <div className="flex flex-col gap-6 lg:flex-row">
-        <nav aria-label="Reports" className="lg:w-56 lg:shrink-0">
-          <ul className="flex gap-1 overflow-x-auto pb-1 lg:flex-col lg:overflow-visible lg:pb-0">
-            {reports.map((r) => {
-              const active = r.key === report.key
-              return (
-                <li key={r.key} className="shrink-0">
-                  <Link
-                    href={href({ loc: current.loc }, { r: r.key })}
-                    aria-current={active ? "page" : undefined}
-                    className={cn(
-                      "block rounded-md px-3 py-2 text-sm transition-colors",
-                      active ? "bg-primary text-primary-foreground" : "text-muted-foreground hover:bg-muted hover:text-foreground",
-                    )}
-                  >
-                    {r.label}
-                  </Link>
-                </li>
-              )
-            })}
-          </ul>
+        <nav aria-label="Reports" className="flex gap-6 overflow-x-auto pb-1 lg:w-56 lg:shrink-0 lg:flex-col lg:gap-5 lg:overflow-visible lg:pb-0">
+          {REPORT_GROUPS.map((group) => {
+            const groupReports = reports.filter((r) => r.group === group)
+            if (groupReports.length === 0) return null
+            const headingId = `report-group-${group.toLowerCase()}`
+            return (
+              <div key={group} className="flex shrink-0 flex-col gap-1.5">
+                <h2 id={headingId} className="px-3 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                  {group}
+                </h2>
+                <ul aria-labelledby={headingId} className="flex gap-1 lg:flex-col">
+                  {groupReports.map((r) => {
+                    const active = r.key === report.key
+                    return (
+                      <li key={r.key} className="shrink-0">
+                        <Link
+                          href={href({ loc: current.loc }, { r: r.key })}
+                          aria-current={active ? "page" : undefined}
+                          className={cn(
+                            "block whitespace-nowrap rounded-md px-3 py-2 text-sm transition-colors",
+                            active ? "bg-primary text-primary-foreground" : "text-muted-foreground hover:bg-muted hover:text-foreground",
+                          )}
+                        >
+                          {r.label}
+                        </Link>
+                      </li>
+                    )
+                  })}
+                </ul>
+              </div>
+            )
+          })}
         </nav>
 
         <div className="flex min-w-0 flex-1 flex-col gap-4">
