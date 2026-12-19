@@ -22,6 +22,7 @@ export interface SetupSubcategory {
   id: number
   category_id: number
   name: string
+  code: string
   frequency_override: Frequency | null
   sort_order: number
   is_active: boolean
@@ -245,6 +246,7 @@ function SubcategoryList({ category }: { category: SetupCategory }) {
               id: 0,
               category_id: category.id,
               name: "",
+              code: "",
               frequency_override: null,
               sort_order: category.subcategories.length + 1,
               is_active: true,
@@ -284,6 +286,7 @@ function SubcategoryRow({
         id: isNew ? null : draft.id,
         categoryId,
         name: draft.name,
+        code: draft.code,
         frequencyOverride: draft.frequency_override,
         sortOrder: draft.sort_order,
         isActive: draft.is_active,
@@ -307,6 +310,27 @@ function SubcategoryRow({
           required
           onChange={(e) => setDraft({ ...draft, name: e.target.value })}
         />
+      </div>
+      <div className="flex w-full flex-col gap-1.5 sm:w-24">
+        <Label htmlFor={`${prefix}-code`} className="text-xs">
+          Item ID code
+        </Label>
+        <Input
+          id={`${prefix}-code`}
+          value={draft.code}
+          maxLength={3}
+          required={!isNew}
+          placeholder={isNew ? "Auto" : undefined}
+          pattern="[A-Za-z][A-Za-z0-9]{1,2}"
+          title="2–3 characters: a letter, then letters or numbers"
+          autoCapitalize="characters"
+          className="font-mono uppercase"
+          aria-describedby={`${prefix}-code-hint`}
+          onChange={(e) => setDraft({ ...draft, code: e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, "") })}
+        />
+        <span id={`${prefix}-code-hint`} className="sr-only">
+          Used in new Item IDs. Existing Item IDs keep their current code.
+        </span>
       </div>
       <div className="flex w-full flex-col gap-1.5 sm:w-44">
         <Label htmlFor={`${prefix}-freq`} className="text-xs">

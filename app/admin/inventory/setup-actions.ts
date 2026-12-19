@@ -82,6 +82,13 @@ const subcategorySchema = z.object({
   id: z.number().int().positive().nullable(),
   categoryId: z.number().int().positive(),
   name: name(80),
+  code: z
+    .string()
+    .trim()
+    .toUpperCase()
+    .transform((c) => (c ? c : null))
+    .nullable()
+    .refine((c) => c === null || /^[A-Z][A-Z0-9]{1,2}$/.test(c), "Codes are 2–3 characters: a letter, then letters or numbers."),
   frequencyOverride: z.enum(FREQUENCIES).nullable(),
   sortOrder,
   isActive: z.boolean(),
@@ -93,9 +100,12 @@ export async function saveSubcategory(input: unknown): Promise<Result> {
   const parsed = subcategorySchema.safeParse(input)
   if (!parsed.success) return invalid(parsed.error)
   const v = parsed.data
+  if (v.id && !v.code) return { ok: false, error: "Enter a code." }
   const row = {
     category_id: v.categoryId,
     name: v.name,
+    // Left blank on a new subcategory, the database picks a free code from the name.
+    code: v.code,
     frequency_override: v.frequencyOverride,
     sort_order: v.sortOrder,
     is_active: v.isActive,
@@ -105,7 +115,12 @@ export async function saveSubcategory(input: unknown): Promise<Result> {
     ? session.supabase.from("inventory_subcategories").update(row).eq("id", v.id).select("id").single()
     : session.supabase.from("inventory_subcategories").insert(row).select("id").single()
   const { data, error } = await query
-  if (error) return dbError(error)
+  if (error) {
+    if (error.code === "23505" && error.message.includes("code")) {
+      return { ok: false, error: `Another subcategory already uses the code ${v.code}.` }
+    }
+    return dbError(error)
+  }
   return done([SETUP_PATH], String(data.id))
 }
 

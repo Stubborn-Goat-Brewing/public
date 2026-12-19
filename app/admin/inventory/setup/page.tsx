@@ -24,7 +24,7 @@ export default async function InventorySetupPage() {
         .order("name"),
       supabase
         .from("inventory_subcategories")
-        .select("id, category_id, name, frequency_override, sort_order, is_active")
+        .select("id, category_id, name, code, frequency_override, sort_order, is_active")
         .order("sort_order")
         .order("name"),
       supabase
