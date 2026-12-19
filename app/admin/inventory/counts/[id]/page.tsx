@@ -1,4 +1,6 @@
+import Link from "next/link"
 import { notFound } from "next/navigation"
+import { Button } from "@/components/ui/button"
 import { requireAdmin } from "@/lib/admin/guard"
 import { loadStaffNames } from "@/lib/admin/staff-names"
 import { AdminShell } from "@/components/admin/admin-shell"
@@ -28,30 +30,42 @@ export default async function CountDetailPage({ params }: { params: Promise<{ id
   if (!count) notFound()
 
   const linkedOrder = Array.isArray(count.purchase_orders) ? count.purchase_orders[0] : count.purchase_orders
-  const deleteBar = !permissions.includes("inventory.manage") ? null : linkedOrder ? (
-    <p className="mb-4 text-right text-sm text-muted-foreground">
+  const deleteControl = !permissions.includes("inventory.manage") ? null : linkedOrder ? (
+    <p className="text-right text-sm text-muted-foreground">
       {`Linked to order ${(linkedOrder as { order_number: string | number | null }).order_number ?? ""}`.trim()}
       {" — counts with an order can't be deleted."}
     </p>
   ) : (
-    <div className="mb-4 flex justify-end">
-      <DeleteRecordButton
-        kind="count"
-        id={count.id}
-        description={
-          count.status === "draft"
-            ? "This draft and everything entered on it will be removed. This cannot be undone."
-            : "This count and the stock adjustments it made will be removed, so stock levels return to what they were before it was finalized. A scheduled count it completed will reopen. This cannot be undone."
-        }
-      />
-    </div>
+    <DeleteRecordButton
+      kind="count"
+      id={count.id}
+      description={
+        count.status === "draft"
+          ? "This draft and everything entered on it will be removed. This cannot be undone."
+          : "This count and the stock adjustments it made will be removed, so stock levels return to what they were before it was finalized. A scheduled count it completed will reopen. This cannot be undone."
+      }
+    />
   )
+  const deleteBar = deleteControl ? <div className="mb-4 flex justify-end">{deleteControl}</div> : null
 
   if (count.count_version === 2) {
     const location = Array.isArray(count.locations) ? count.locations[0] : count.locations
+    const buildOrderLink =
+      count.status === "submitted" && permissions.includes("orders.manage") ? (
+        <Button asChild>
+          <Link href={`/admin/inventory/orders/suggestions?location=${count.location_id}`}>
+            Build order from this count
+          </Link>
+        </Button>
+      ) : null
     return (
       <AdminShell email={email}>
-        {deleteBar}
+        {buildOrderLink || deleteControl ? (
+          <div className="mb-4 flex flex-wrap items-center justify-end gap-3">
+            {buildOrderLink}
+            {deleteControl}
+          </div>
+        ) : null}
         <CountV2Page
           supabase={supabase}
           countId={id}
