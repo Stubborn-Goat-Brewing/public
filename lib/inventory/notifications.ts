@@ -21,6 +21,8 @@ interface Notification {
   details: Detail[]
   path: string
   table?: ItemTable
+  to?: string
+  intro?: string
 }
 
 function tableHtml({ title, columns, rows }: ItemTable) {
@@ -67,7 +69,7 @@ function formatDay(value: string | null | undefined) {
   return new Date(`${value}T12:00:00Z`).toLocaleDateString("en-US", { dateStyle: "medium", timeZone: "UTC" })
 }
 
-async function send({ subject, heading, details, path, table }: Notification) {
+async function send({ subject, heading, details, path, table, to = OPERATIONS_EMAIL, intro }: Notification) {
   const apiKey = process.env.RESEND_API_KEY
   const domain = process.env.RESEND_EMAIL_DOMAIN
   if (!apiKey || !domain) {
@@ -81,6 +83,7 @@ async function send({ subject, heading, details, path, table }: Notification) {
 
   const html = `<!doctype html><html><body style="font-family:Arial,sans-serif;color:#1f1f1f;line-height:1.5">
 <h2 style="margin:0 0 16px">${escapeHtml(heading)}</h2>
+${intro ? `<p style="margin:0 0 16px">${escapeHtml(intro)}</p>` : ""}
 <table cellpadding="6" style="border-collapse:collapse">${rows
     .map(
       ([label, value]) =>
@@ -94,6 +97,7 @@ ${url ? `<p style="margin-top:20px"><a href="${escapeHtml(url)}">View in admin</
   const text = [
     heading,
     "",
+    ...(intro ? [intro, ""] : []),
     ...rows.map(([label, value]) => `${label}: ${value}`),
     ...(table && table.rows.length > 0 ? ["", ...tableText(table)] : []),
     ...(url ? ["", url] : []),
@@ -103,7 +107,7 @@ ${url ? `<p style="margin-top:20px"><a href="${escapeHtml(url)}">View in admin</
     const resend = new Resend(apiKey)
     const { error } = await resend.emails.send({
       from: `Stubborn Goat Inventory <inventory@${domain}>`,
-      to: OPERATIONS_EMAIL,
+      to,
       subject,
       html,
       text,
@@ -112,6 +116,100 @@ ${url ? `<p style="margin-top:20px"><a href="${escapeHtml(url)}">View in admin</
   } catch (err) {
     console.error("Operations email failed:", err instanceof Error ? err.message : err)
   }
+}
+
+interface RoutineSummary {
+  name: string
+  locations: { name: string } | null
+}
+
+interface Staff {
+  user_id: string
+  display_name: string | null
+  email: string
+}
+
+async function loadStaff(supabase: SupabaseClient, userId: string) {
+  const { data } = await supabase.rpc("assignable_staff")
+  return ((data ?? []) as Staff[]).find((s) => s.user_id === userId) ?? null
+}
+
+async function loadRoutine(supabase: SupabaseClient, routineId: string) {
+  const { data } = await supabase
+    .from("count_routines")
+    .select("name, locations(name)")
+    .eq("id", routineId)
+    .maybeSingle()
+  return (data as unknown as RoutineSummary | null) ?? null
+}
+
+function greeting(staff: Staff) {
+  const name = staff.display_name?.trim().split(/\s+/)[0]
+  return name ? `Hi ${name},` : "Hi,"
+}
+
+interface AssignmentEmail {
+  supabase: SupabaseClient
+  userId: string
+  routineId: string
+  assignedBy: string
+}
+
+/** An open checklist was reassigned to this person. */
+export async function notifyRunAssigned({ supabase, userId, routineId, assignedBy, runId, dueOn }: AssignmentEmail & { runId: string; dueOn: string }) {
+  const [staff, routine] = await Promise.all([loadStaff(supabase, userId), loadRoutine(supabase, routineId)])
+  if (!staff || !routine) return
+  await send({
+    to: staff.email,
+    subject: `You're assigned: ${routine.name}, ${formatDay(dueOn)}`,
+    heading: "You've been assigned an inventory",
+    intro: `${greeting(staff)} ${assignedBy} assigned you this checklist. It's open now.`,
+    details: [
+      ["Routine", routine.name],
+      ["Location", routine.locations?.name],
+      ["Due", formatDay(dueOn)],
+      ["Assigned by", assignedBy],
+    ],
+    path: `/admin/inventory/checklists/${runId}`,
+  })
+}
+
+/** This person was pre-assigned to cover a future date. */
+export async function notifyDateCovered({ supabase, userId, routineId, assignedBy, dueOn }: AssignmentEmail & { dueOn: string }) {
+  const [staff, routine] = await Promise.all([loadStaff(supabase, userId), loadRoutine(supabase, routineId)])
+  if (!staff || !routine) return
+  await send({
+    to: staff.email,
+    subject: `You're covering ${routine.name} on ${formatDay(dueOn)}`,
+    heading: "You're covering an upcoming inventory",
+    intro: `${greeting(staff)} ${assignedBy} scheduled you to do this inventory. It will show up on your checklists that day.`,
+    details: [
+      ["Routine", routine.name],
+      ["Location", routine.locations?.name],
+      ["Date", formatDay(dueOn)],
+      ["Assigned by", assignedBy],
+    ],
+    path: "/admin/inventory/checklists",
+  })
+}
+
+/** This person became the default owner of a routine. */
+export async function notifyRoutineOwner({ supabase, userId, routineId, assignedBy, schedule }: AssignmentEmail & { schedule: string }) {
+  const [staff, routine] = await Promise.all([loadStaff(supabase, userId), loadRoutine(supabase, routineId)])
+  if (!staff || !routine) return
+  await send({
+    to: staff.email,
+    subject: `You're now responsible for ${routine.name}`,
+    heading: "You're responsible for an inventory routine",
+    intro: `${greeting(staff)} ${assignedBy} made you the default person for this routine. Each new checklist will be assigned to you unless someone else is scheduled to cover it.`,
+    details: [
+      ["Routine", routine.name],
+      ["Location", routine.locations?.name],
+      ["Schedule", schedule],
+      ["Assigned by", assignedBy],
+    ],
+    path: "/admin/inventory/checklists",
+  })
 }
 
 export async function notifyCountSubmitted(supabase: SupabaseClient, countId: string) {

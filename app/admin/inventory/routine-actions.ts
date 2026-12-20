@@ -4,7 +4,8 @@ import { revalidatePath } from "next/cache"
 import { z } from "zod"
 import { getAdminSession } from "@/lib/admin/guard"
 import { hasAny } from "@/lib/admin/permissions"
-import { CHECK_STATUSES, ROUTINE_TYPES } from "@/lib/inventory/routines"
+import { CHECK_STATUSES, ROUTINE_TYPES, describeSchedule } from "@/lib/inventory/routines"
+import { notifyDateCovered, notifyRoutineOwner, notifyRunAssigned } from "@/lib/inventory/notifications"
 import { FREQUENCIES } from "@/lib/inventory/item-setup"
 
 type Result = { ok: boolean; error?: string; id?: string }
@@ -64,12 +65,26 @@ export async function saveRoutine(input: unknown): Promise<Result> {
     default_assignee_id: v.defaultAssigneeId,
     updated_at: new Date().toISOString(),
   }
+  let previousAssignee: string | null = null
+  if (v.id) {
+    const { data: existing } = await db.from("count_routines").select("default_assignee_id").eq("id", v.id).maybeSingle()
+    previousAssignee = existing?.default_assignee_id ?? null
+  }
   // A routine stays at its site: its runs and counts are tied to that location.
   const query = v.id
     ? db.from("count_routines").update(row).eq("id", v.id).select("id").single()
     : db.from("count_routines").insert({ ...row, location_id: v.locationId }).select("id").single()
   const { data, error } = await query
   if (error) return { ok: false, error: error.code === "23514" ? "One of the values is out of range." : error.message }
+  if (v.defaultAssigneeId && v.defaultAssigneeId !== previousAssignee && v.defaultAssigneeId !== session.userId) {
+    await notifyRoutineOwner({
+      supabase: db,
+      userId: v.defaultAssigneeId,
+      routineId: data.id,
+      assignedBy: session.email,
+      schedule: describeSchedule({ frequency: row.frequency, weekday: row.weekday, month_day: row.month_day }),
+    })
+  }
   revalidatePath(SETUP_PATH)
   revalidatePath(CHECKLISTS_PATH)
   return { ok: true, id: data.id }
@@ -80,11 +95,21 @@ export async function assignRun(input: unknown): Promise<Result> {
   if (!session || !hasAny(session.permissions, "inventory.manage")) return DENIED
   const parsed = z.object({ runId: z.string().uuid(), userId: z.string().uuid().nullable() }).safeParse(input)
   if (!parsed.success) return invalid(parsed.error)
-  const { error } = await session.supabase.rpc("assign_routine_run", {
-    p_run_id: parsed.data.runId,
-    p_user_id: parsed.data.userId,
-  })
+  const db = session.supabase
+  const { runId, userId } = parsed.data
+  const { data: before } = await db.from("routine_runs").select("routine_id, due_on, assignee_id").eq("id", runId).maybeSingle()
+  const { error } = await db.rpc("assign_routine_run", { p_run_id: runId, p_user_id: userId })
   if (error) return { ok: false, error: error.message }
+  if (before && userId && userId !== before.assignee_id && userId !== session.userId) {
+    await notifyRunAssigned({
+      supabase: db,
+      userId,
+      routineId: before.routine_id,
+      runId,
+      dueOn: before.due_on,
+      assignedBy: session.email,
+    })
+  }
   revalidatePath(CHECKLISTS_PATH)
   return { ok: true }
 }
@@ -100,12 +125,23 @@ export async function setRoutineAssignment(input: unknown): Promise<Result> {
     })
     .safeParse(input)
   if (!parsed.success) return invalid(parsed.error)
-  const { error } = await session.supabase.rpc("set_routine_assignment", {
-    p_routine_id: parsed.data.routineId,
-    p_due_on: parsed.data.dueOn,
-    p_user_id: parsed.data.userId,
+  const db = session.supabase
+  const { routineId, dueOn, userId } = parsed.data
+  const { data: before } = await db
+    .from("routine_assignments")
+    .select("user_id")
+    .eq("routine_id", routineId)
+    .eq("due_on", dueOn)
+    .maybeSingle()
+  const { error } = await db.rpc("set_routine_assignment", {
+    p_routine_id: routineId,
+    p_due_on: dueOn,
+    p_user_id: userId,
   })
   if (error) return { ok: false, error: error.message }
+  if (userId && userId !== before?.user_id && userId !== session.userId) {
+    await notifyDateCovered({ supabase: db, userId, routineId, dueOn, assignedBy: session.email })
+  }
   revalidatePath(SETUP_PATH)
   revalidatePath(CHECKLISTS_PATH)
   return { ok: true }
