@@ -212,6 +212,65 @@ export async function notifyRoutineOwner({ supabase, userId, routineId, assigned
   })
 }
 
+function staffName(staff: Staff) {
+  return staff.display_name?.trim() || staff.email
+}
+
+type UnassignedScope = { kind: "run"; runId: string; dueOn: string } | { kind: "date"; dueOn: string } | { kind: "routine" }
+
+/** This person was taken off a checklist, a covered date, or a routine's default. */
+export async function notifyUnassigned({
+  supabase,
+  userId,
+  routineId,
+  assignedBy,
+  newAssigneeId,
+  scope,
+}: AssignmentEmail & { newAssigneeId: string | null; scope: UnassignedScope }) {
+  const [{ data: staffList }, routine] = await Promise.all([
+    supabase.rpc("assignable_staff"),
+    loadRoutine(supabase, routineId),
+  ])
+  const all = (staffList ?? []) as Staff[]
+  const staff = all.find((s) => s.user_id === userId)
+  if (!staff || !routine) return
+  const replacement = newAssigneeId ? all.find((s) => s.user_id === newAssigneeId) : null
+  const takenBy = replacement ? staffName(replacement) : "No one yet"
+  const day = scope.kind === "routine" ? null : formatDay(scope.dueOn)
+
+  const copy =
+    scope.kind === "routine"
+      ? {
+          subject: `You're no longer responsible for ${routine.name}`,
+          heading: "You're no longer the default for an inventory routine",
+          intro: `${greeting(staff)} ${assignedBy} changed the default person for this routine. New checklists won't be assigned to you, unless you're scheduled to cover a date.`,
+        }
+      : scope.kind === "run"
+        ? {
+            subject: `You're off ${routine.name}, ${day}`,
+            heading: "An inventory was reassigned",
+            intro: `${greeting(staff)} ${assignedBy} reassigned this checklist. You don't need to do it.`,
+          }
+        : {
+            subject: `You're off ${routine.name} on ${day}`,
+            heading: "An upcoming inventory was reassigned",
+            intro: `${greeting(staff)} ${assignedBy} changed who's doing this inventory. You don't need to do it that day.`,
+          }
+
+  await send({
+    to: staff.email,
+    ...copy,
+    details: [
+      ["Routine", routine.name],
+      ["Location", routine.locations?.name],
+      [scope.kind === "run" ? "Due" : "Date", day],
+      ["Now assigned to", takenBy],
+      ["Changed by", assignedBy],
+    ],
+    path: scope.kind === "run" ? `/admin/inventory/checklists/${scope.runId}` : "/admin/inventory/checklists",
+  })
+}
+
 export async function notifyCountSubmitted(supabase: SupabaseClient, countId: string) {
   const [{ data: count }, { count: itemCount }] = await Promise.all([
     supabase

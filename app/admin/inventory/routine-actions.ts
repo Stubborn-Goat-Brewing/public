@@ -5,7 +5,7 @@ import { z } from "zod"
 import { getAdminSession } from "@/lib/admin/guard"
 import { hasAny } from "@/lib/admin/permissions"
 import { CHECK_STATUSES, ROUTINE_TYPES, describeSchedule } from "@/lib/inventory/routines"
-import { notifyDateCovered, notifyRoutineOwner, notifyRunAssigned } from "@/lib/inventory/notifications"
+import { notifyDateCovered, notifyRoutineOwner, notifyRunAssigned, notifyUnassigned } from "@/lib/inventory/notifications"
 import { FREQUENCIES } from "@/lib/inventory/item-setup"
 
 type Result = { ok: boolean; error?: string; id?: string }
@@ -85,6 +85,16 @@ export async function saveRoutine(input: unknown): Promise<Result> {
       schedule: describeSchedule({ frequency: row.frequency, weekday: row.weekday, month_day: row.month_day }),
     })
   }
+  if (previousAssignee && previousAssignee !== v.defaultAssigneeId && previousAssignee !== session.userId) {
+    await notifyUnassigned({
+      supabase: db,
+      userId: previousAssignee,
+      routineId: data.id,
+      assignedBy: session.email,
+      newAssigneeId: v.defaultAssigneeId,
+      scope: { kind: "routine" },
+    })
+  }
   revalidatePath(SETUP_PATH)
   revalidatePath(CHECKLISTS_PATH)
   return { ok: true, id: data.id }
@@ -110,6 +120,17 @@ export async function assignRun(input: unknown): Promise<Result> {
       assignedBy: session.email,
     })
   }
+  const oldAssignee = before?.assignee_id ?? null
+  if (before && oldAssignee && oldAssignee !== userId && oldAssignee !== session.userId) {
+    await notifyUnassigned({
+      supabase: db,
+      userId: oldAssignee,
+      routineId: before.routine_id,
+      assignedBy: session.email,
+      newAssigneeId: userId,
+      scope: { kind: "run", runId, dueOn: before.due_on },
+    })
+  }
   revalidatePath(CHECKLISTS_PATH)
   return { ok: true }
 }
@@ -127,12 +148,10 @@ export async function setRoutineAssignment(input: unknown): Promise<Result> {
   if (!parsed.success) return invalid(parsed.error)
   const db = session.supabase
   const { routineId, dueOn, userId } = parsed.data
-  const { data: before } = await db
-    .from("routine_assignments")
-    .select("user_id")
-    .eq("routine_id", routineId)
-    .eq("due_on", dueOn)
-    .maybeSingle()
+  const [{ data: before }, { data: routine }] = await Promise.all([
+    db.from("routine_assignments").select("user_id").eq("routine_id", routineId).eq("due_on", dueOn).maybeSingle(),
+    db.from("count_routines").select("default_assignee_id").eq("id", routineId).maybeSingle(),
+  ])
   const { error } = await db.rpc("set_routine_assignment", {
     p_routine_id: routineId,
     p_due_on: dueOn,
@@ -141,6 +160,20 @@ export async function setRoutineAssignment(input: unknown): Promise<Result> {
   if (error) return { ok: false, error: error.message }
   if (userId && userId !== before?.user_id && userId !== session.userId) {
     await notifyDateCovered({ supabase: db, userId, routineId, dueOn, assignedBy: session.email })
+  }
+  // Whoever would have done that day before: the earlier cover person, or the routine's default.
+  const defaultAssignee = routine?.default_assignee_id ?? null
+  const previous = before?.user_id ?? defaultAssignee
+  const next = userId ?? defaultAssignee
+  if (previous && previous !== next && previous !== session.userId) {
+    await notifyUnassigned({
+      supabase: db,
+      userId: previous,
+      routineId,
+      assignedBy: session.email,
+      newAssigneeId: next,
+      scope: { kind: "date", dueOn },
+    })
   }
   revalidatePath(SETUP_PATH)
   revalidatePath(CHECKLISTS_PATH)
