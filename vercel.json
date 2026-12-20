@@ -1,5 +1,15 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
+  "crons": [
+    {
+      "path": "/api/cron/routine-runs",
+      "schedule": "0 10 * * *"
+    },
+    {
+      "path": "/api/cron/routine-reminders",
+      "schedule": "0 21 * * *"
+    }
+  ],
   "redirects": [
     {
       "source": "/instagram",

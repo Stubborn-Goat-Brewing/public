@@ -1,8 +1,12 @@
+import Link from "next/link"
 import { notFound } from "next/navigation"
+import { Button } from "@/components/ui/button"
 import { requireAdmin } from "@/lib/admin/guard"
 import { loadStaffNames } from "@/lib/admin/staff-names"
 import { AdminShell } from "@/components/admin/admin-shell"
 import { CountSheet, type CountLine, type CountSheetCount } from "@/components/admin/inventory/count-sheet"
+import { DeleteRecordButton } from "@/components/admin/inventory/delete-record-button"
+import { CountV2Page } from "./count-v2-page"
 
 export const metadata = {
   title: "Inventory Count | Admin",
@@ -14,16 +18,75 @@ export const dynamic = "force-dynamic"
 export default async function CountDetailPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params
   if (!/^[0-9a-f-]{36}$/i.test(id)) notFound()
-  const { email, supabase } = await requireAdmin(["inventory.count", "inventory.manage"])
+  const { email, supabase, permissions } = await requireAdmin(["inventory.count", "inventory.manage"])
 
   const { data: count } = await supabase
     .from("inventory_counts")
     .select(
-      "id, location_id, count_date, status, notes, source, created_by_email, submitted_at, submitted_by_email, updated_at, locations(name), purchase_orders(id, order_number)",
+      "id, location_id, count_date, status, notes, source, created_by_email, submitted_at, submitted_by_email, updated_at, count_version, scope, cutoff_at, locations(name), purchase_orders(id, order_number)",
     )
     .eq("id", id)
     .maybeSingle()
   if (!count) notFound()
+
+  const linkedOrder = Array.isArray(count.purchase_orders) ? count.purchase_orders[0] : count.purchase_orders
+  const deleteControl = !permissions.includes("inventory.manage") ? null : linkedOrder ? (
+    <p className="text-right text-sm text-muted-foreground">
+      {`Linked to order ${(linkedOrder as { order_number: string | number | null }).order_number ?? ""}`.trim()}
+      {" — counts with an order can't be deleted."}
+    </p>
+  ) : (
+    <DeleteRecordButton
+      kind="count"
+      id={count.id}
+      description={
+        count.status === "draft"
+          ? "This draft and everything entered on it will be removed. This cannot be undone."
+          : "This count and the stock adjustments it made will be removed, so stock levels return to what they were before it was finalized. A scheduled count it completed will reopen. This cannot be undone."
+      }
+    />
+  )
+  const deleteBar = deleteControl ? <div className="mb-4 flex justify-end">{deleteControl}</div> : null
+
+  if (count.count_version === 2) {
+    const location = Array.isArray(count.locations) ? count.locations[0] : count.locations
+    const buildOrderLink =
+      count.status === "submitted" && permissions.includes("orders.manage") ? (
+        <Button asChild>
+          <Link href={`/admin/inventory/orders/suggestions?location=${count.location_id}`}>
+            Build order from this count
+          </Link>
+        </Button>
+      ) : null
+    return (
+      <AdminShell email={email}>
+        {buildOrderLink || deleteControl ? (
+          <div className="mb-4 flex flex-wrap items-center justify-end gap-3">
+            {buildOrderLink}
+            {deleteControl}
+          </div>
+        ) : null}
+        <CountV2Page
+          supabase={supabase}
+          countId={id}
+          count={{
+            id: count.id,
+            status: count.status,
+            location_name: (location as { name: string } | null)?.name ?? "—",
+            scope: count.scope === "partial" ? "partial" : "full",
+            cutoff_at: count.cutoff_at,
+            notes: count.notes,
+            created_by_email: count.created_by_email,
+            submitted_at: count.submitted_at,
+            submitted_by_email: count.submitted_by_email,
+          }}
+          updatedAt={count.updated_at}
+          viewerEmail={email}
+          canAdjust={permissions.includes("inventory.adjust")}
+        />
+      </AdminShell>
+    )
+  }
 
   const [{ data: lines }, { data: previous }] = await Promise.all([
     supabase
@@ -81,6 +144,7 @@ export default async function CountDetailPage({ params }: { params: Promise<{ id
 
   return (
     <AdminShell email={email}>
+      {deleteBar}
       <CountSheet key={`${count.status}-${count.updated_at}`} count={sheetCount} lines={sheetLines} />
     </AdminShell>
   )

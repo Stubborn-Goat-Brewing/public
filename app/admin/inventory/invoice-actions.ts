@@ -4,6 +4,8 @@ import { revalidatePath } from "next/cache"
 import { z } from "zod"
 import { getAdminSession } from "@/lib/admin/guard"
 import { INVOICE_LINE_TYPES, INVOICE_MAX_BYTES } from "@/lib/inventory/invoices"
+import { slugify } from "@/lib/inventory/item-setup"
+import { saveProduct } from "./actions"
 
 type Result = { ok: boolean; error?: string; id?: string }
 type UploadResult = Result & { path?: string; token?: string }
@@ -147,11 +149,19 @@ export async function saveInvoiceReview(input: unknown): Promise<Result> {
     return { ok: false, error: "Only invoices waiting for review can be edited." }
   }
 
-  // Order-line links are derived here rather than trusted from the client.
-  const { data: orderLines } = invoice.purchase_order_id
-    ? await supabase.from("purchase_order_lines").select("id, product_id").eq("purchase_order_id", invoice.purchase_order_id)
+  // Order-line links are derived here rather than trusted from the client, across every linked order.
+  const { data: links } = await supabase
+    .from("invoice_purchase_orders")
+    .select("purchase_order_id")
+    .eq("invoice_id", invoiceId)
+  const orderIds = (links ?? []).map((l) => l.purchase_order_id as string)
+  const { data: orderLines } = orderIds.length
+    ? await supabase.from("purchase_order_lines").select("id, product_id").in("purchase_order_id", orderIds)
     : { data: [] as { id: string; product_id: string }[] }
-  const orderLineByProduct = new Map((orderLines ?? []).map((l) => [l.product_id as string, l.id as string]))
+  const orderLineByProduct = new Map<string, string>()
+  for (const l of orderLines ?? []) {
+    if (!orderLineByProduct.has(l.product_id as string)) orderLineByProduct.set(l.product_id as string, l.id as string)
+  }
 
   const { data: existing } = await supabase.from("invoice_lines").select("id").eq("invoice_id", invoiceId)
 
@@ -187,6 +197,7 @@ export async function saveInvoiceReview(input: unknown): Promise<Result> {
       error: error.message.includes("invoice_number") ? "Invoice number is too long." : "Couldn't save the invoice.",
     }
   }
+  await supabase.rpc("refresh_invoice_flags", { p_invoice_id: invoiceId })
 
   revalidate()
   return { ok: true, id: invoiceId }
@@ -204,7 +215,7 @@ async function invoiceRpc(fn: string, invoiceId: unknown): Promise<Result> {
 }
 
 export async function approveInvoice(invoiceId: unknown) {
-  return invoiceRpc("approve_invoice", invoiceId)
+  return invoiceRpc("approve_invoice_v2", invoiceId)
 }
 
 export async function reopenInvoice(invoiceId: unknown) {
@@ -226,12 +237,203 @@ export async function deleteInvoice(invoiceId: unknown): Promise<Result> {
   if (!invoice) return { ok: false, error: "Invoice not found." }
   if (invoice.status === "approved") return { ok: false, error: "Reopen an approved invoice before deleting it." }
 
+  const { data: payments } = await supabase.from("invoice_payments").select("id").eq("invoice_id", parsed.data).limit(1)
+  if (payments?.length) return { ok: false, error: "This invoice has payments recorded. Void it instead." }
+  const { data: files } = await supabase.from("invoice_files").select("path").eq("invoice_id", parsed.data)
+  const paths = [...new Set([invoice.file_path, ...(files ?? []).map((f) => f.path as string)].filter(Boolean))] as string[]
+
   const { error } = await supabase.from("invoices").delete().eq("id", parsed.data)
   if (error) return { ok: false, error: "Couldn't delete the invoice." }
-  await supabase.storage.from("invoices").remove([invoice.file_path])
+  if (paths.length) await supabase.storage.from("invoices").remove(paths)
 
   revalidate()
   return { ok: true, id: invoice.purchase_order_id ?? undefined }
+}
+
+// --- Quick add product -----------------------------------------------------
+
+export type QuickAddedProduct = {
+  id: string
+  label: string
+  units_per_case: number
+  order_unit: "case" | "each" | "either"
+  vendor_item_code: string | null
+}
+
+const newName = z
+  .string()
+  .transform((v) => v.trim().replace(/\s+/g, " "))
+  .pipe(z.string().max(80, "Category names are 80 characters or fewer."))
+  .nullable()
+  .transform((v) => v || null)
+
+/**
+ * Creates a catalog product from an unmatched invoice line. The vendor comes
+ * from the invoice, and saveProduct does the full validation and Item ID.
+ * A new category, subcategory, or container size can be created inline.
+ */
+export async function quickAddInvoiceProduct(
+  input: unknown,
+): Promise<Result & { product?: QuickAddedProduct; warning?: string }> {
+  const parsed = z
+    .object({
+      invoiceId: uuid,
+      brand: z.string(),
+      name: z.string(),
+      categoryId: z.number().int().positive().nullable(),
+      newCategory: newName,
+      subcategoryId: z.number().int().positive().nullable(),
+      newSubcategory: newName,
+      container_size: z.string(),
+      units_per_case: z.number(),
+      order_unit: z.enum(["case", "each", "either"], { error: "Choose how this product is ordered." }),
+      vendor_item_code: z
+        .string()
+        .trim()
+        .max(60, "Item numbers are 60 characters or fewer.")
+        .nullable()
+        .transform((v) => v || null),
+    })
+    .safeParse(input)
+  if (!parsed.success) return invalid(parsed)
+  const session = await getAdminSession("inventory.manage")
+  if (!session) return UNAUTHORIZED
+  const { supabase } = session
+  const v = parsed.data
+
+  const { data: invoice } = await supabase
+    .from("invoices")
+    .select("vendor_id, status")
+    .eq("id", v.invoiceId)
+    .maybeSingle()
+  if (!invoice) return { ok: false, error: "Invoice not found." }
+  if (invoice.status !== "needs_review" && invoice.status !== "failed") {
+    return { ok: false, error: "Reopen the invoice before adding products to it." }
+  }
+
+  if (!v.categoryId && !v.newCategory) return { ok: false, error: "Choose or add a category." }
+
+  // Resolve the category, reusing an existing one with the same name.
+  let category: { id: number; slug: string } | null = null
+  if (v.categoryId) {
+    const { data } = await supabase.from("inventory_categories").select("id, slug").eq("id", v.categoryId).maybeSingle()
+    if (!data) return { ok: false, error: "That category no longer exists." }
+    category = data
+  } else if (v.newCategory) {
+    const { data: existing } = await supabase
+      .from("inventory_categories")
+      .select("id, slug")
+      .ilike("name", v.newCategory.replace(/[%_\\]/g, "\\$&"))
+      .maybeSingle()
+    if (existing) {
+      category = existing
+    } else {
+      const slug = slugify(v.newCategory)
+      if (slug.length < 2) return { ok: false, error: "Use at least two letters or numbers in the category name." }
+      const { data, error } = await supabase
+        .from("inventory_categories")
+        .insert({ name: v.newCategory, slug })
+        .select("id, slug")
+        .single()
+      if (error) {
+        return { ok: false, error: error.code === "23505" ? "A category with that name already exists." : "Couldn't add the category." }
+      }
+      category = data
+    }
+  }
+  if (!category) return { ok: false, error: "Choose or add a category." }
+
+  let subcategory: { id: number; name: string } | null = null
+  if (v.subcategoryId) {
+    const { data } = await supabase
+      .from("inventory_subcategories")
+      .select("id, name")
+      .eq("id", v.subcategoryId)
+      .eq("category_id", category.id)
+      .maybeSingle()
+    if (!data) return { ok: false, error: "That subcategory isn't part of the chosen category." }
+    subcategory = data
+  } else if (v.newSubcategory) {
+    const { data: existing } = await supabase
+      .from("inventory_subcategories")
+      .select("id, name")
+      .eq("category_id", category.id)
+      .ilike("name", v.newSubcategory.replace(/[%_\\]/g, "\\$&"))
+      .maybeSingle()
+    if (existing) {
+      subcategory = existing
+    } else {
+      const { data, error } = await supabase
+        .from("inventory_subcategories")
+        .insert({ category_id: category.id, name: v.newSubcategory })
+        .select("id, name")
+        .single()
+      if (error) return { ok: false, error: "Couldn't add the subcategory." }
+      subcategory = data
+    }
+  }
+
+  if (!subcategory) return { ok: false, error: "Choose or add a subcategory." }
+
+  // Reuse an existing container size's spelling when only the case differs.
+  let containerSize = v.container_size.trim().replace(/\s+/g, " ")
+  if (containerSize) {
+    const { data: sizeMatch } = await supabase
+      .from("bar_products")
+      .select("container_size")
+      .ilike("container_size", containerSize.replace(/[%_\\]/g, "\\$&"))
+      .limit(1)
+      .maybeSingle()
+    if (sizeMatch?.container_size) containerSize = sizeMatch.container_size as string
+  }
+
+  const saved = await saveProduct({
+    vendor_id: invoice.vendor_id,
+    brand: v.brand,
+    name: v.name,
+    subcategory_id: subcategory.id,
+    container_size: containerSize,
+    units_per_case: v.units_per_case,
+    order_unit: v.order_unit,
+    status: "carry",
+    notes: null,
+    locations: [],
+  })
+  if (!saved.ok || !saved.id) return { ok: false, error: saved.error ?? "Couldn't add the product." }
+
+  let warning: string | undefined
+
+  let code = v.vendor_item_code
+  if (code) {
+    const { error } = await supabase.from("vendor_products").insert({
+      product_id: saved.id,
+      vendor_id: invoice.vendor_id,
+      vendor_item_code: code,
+    })
+    if (error) {
+      warning =
+        (warning ? `${warning} ` : "") +
+        (error.code === "23505"
+          ? `Item # ${code} is already assigned to another product for this vendor, so it wasn't saved on the new product.`
+          : "The product was added, but its item # couldn't be saved.")
+      code = null
+    }
+  }
+
+  revalidate()
+  const size = containerSize
+  return {
+    ok: true,
+    id: saved.id,
+    warning,
+    product: {
+      id: saved.id,
+      label: `${v.brand.trim()} ${v.name.trim()} (${size})`,
+      units_per_case: v.units_per_case,
+      order_unit: v.order_unit,
+      vendor_item_code: code,
+    },
+  }
 }
 
 // --- Vendor item numbers ---------------------------------------------------

@@ -4,6 +4,7 @@ import { requireAdmin } from "@/lib/admin/guard"
 import { loadStaffNames } from "@/lib/admin/staff-names"
 import { AdminShell } from "@/components/admin/admin-shell"
 import { InventoryHeader } from "@/components/admin/inventory/inventory-subnav"
+import { InventoryAlerts } from "@/components/admin/inventory/inventory-alerts"
 import { StartInventoryButton } from "@/components/admin/inventory/start-count-button"
 import { OrderStatusBadge } from "@/components/admin/inventory/status-badge"
 import { Button } from "@/components/ui/button"
@@ -29,7 +30,7 @@ interface CountSummary {
   status: "draft" | "submitted"
   submitted_at: string | null
   submitted_by_email: string | null
-  inventory_count_lines: { on_hand: number | null }[]
+  inventory_count_lines: { on_hand: number | null; qty_base: number | null }[]
 }
 
 interface OpenOrder {
@@ -42,13 +43,13 @@ interface OpenOrder {
 }
 
 export default async function InventoryOverviewPage() {
-  const { email, supabase } = await requireAdmin(["inventory.count", "inventory.manage", "orders.manage"])
+  const { email, supabase, permissions } = await requireAdmin(["inventory.count", "inventory.manage", "orders.manage"])
 
   const [locationsRes, draftsRes, recentRes, ordersRes] = await Promise.all([
     supabase.from("locations").select("id, name").eq("is_active", true).order("sort_order"),
     supabase
       .from("inventory_counts")
-      .select("id, location_id, count_date, status, submitted_at, submitted_by_email, inventory_count_lines(on_hand)")
+      .select("id, location_id, count_date, status, submitted_at, submitted_by_email, inventory_count_lines(on_hand, qty_base)")
       .eq("status", "draft"),
     supabase
       .from("inventory_counts")
@@ -94,6 +95,8 @@ export default async function InventoryOverviewPage() {
         </p>
       ) : null}
 
+      <InventoryAlerts supabase={supabase} permissions={permissions} />
+
       <section aria-labelledby="locations-heading" className="mb-10">
         <h2 id="locations-heading" className="sr-only">
           Locations
@@ -102,7 +105,7 @@ export default async function InventoryOverviewPage() {
           {locations.map((location) => {
             const draft = drafts.find((d) => d.location_id === location.id)
             const last = recent.find((c) => c.location_id === location.id)
-            const counted = draft?.inventory_count_lines.filter((l) => l.on_hand !== null).length ?? 0
+            const counted = draft?.inventory_count_lines.filter((l) => l.on_hand !== null || l.qty_base !== null).length ?? 0
             const total = draft?.inventory_count_lines.length ?? 0
 
             return (

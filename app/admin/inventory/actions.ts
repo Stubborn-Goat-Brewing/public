@@ -6,7 +6,7 @@ import type { SupabaseClient } from "@supabase/supabase-js"
 import { z } from "zod"
 import { getAdminSession } from "@/lib/admin/guard"
 import { notifyCountSubmitted, notifyOrderClosed, notifyOrderSubmitted } from "@/lib/inventory/notifications"
-import { BAR_CATEGORIES, ORDER_UNIT_RULES, PRODUCT_STATUSES } from "@/lib/inventory/format"
+import { ORDER_UNIT_RULES, PRODUCT_STATUSES } from "@/lib/inventory/format"
 import { buildItemId, uniqueItemId } from "@/lib/inventory/sku"
 import { ACCOUNT_TYPES, isHttpUrl, MAX_VENDOR_CONTACTS, ORDERING_METHODS } from "@/lib/inventory/vendors"
 
@@ -242,7 +242,8 @@ const productSchema = z.object({
   vendor_id: uuid,
   brand: z.string().trim().min(1, "Enter a brand.").max(120),
   name: z.string().trim().min(1, "Enter a product name.").max(160),
-  category: z.enum(BAR_CATEGORIES),
+  /** Required for new products; existing products keep theirs (changed in Item setup) when omitted. */
+  subcategory_id: z.number().int().positive().optional(),
   container_size: z
     .string()
     .transform((v) => v.trim().replace(/\s+/g, " "))
@@ -273,7 +274,7 @@ export async function saveProduct(input: unknown): Promise<Result> {
   if (!session) return UNAUTHORIZED
   const parsed = productSchema.safeParse(input)
   if (!parsed.success) return invalid(parsed)
-  const { id, locations, ...rest } = parsed.data
+  const { id, locations, subcategory_id, ...rest } = parsed.data
   const { supabase } = session
 
   const { data: vendor } = await supabase
@@ -283,26 +284,36 @@ export async function saveProduct(input: unknown): Promise<Result> {
     .maybeSingle()
   if (!vendor) return { ok: false, error: "Choose a vendor." }
 
-  let current: { sku: string; vendor_id: string; category: string; name: string; status: string } | null = null
+  let current: { sku: string; vendor_id: string; subcategory_id: number | null; name: string; status: string } | null =
+    null
   if (id) {
     const { data } = await supabase
       .from("bar_products")
-      .select("sku, vendor_id, category, name, status")
+      .select("sku, vendor_id, subcategory_id, name, status")
       .eq("id", id)
       .maybeSingle()
     if (!data) return { ok: false, error: "Product not found." }
     current = data
   }
 
+  const subcategoryId = subcategory_id ?? current?.subcategory_id ?? null
+  if (!subcategoryId) return { ok: false, error: "Choose a subcategory." }
+  const { data: subcategory } = await supabase
+    .from("inventory_subcategories")
+    .select("code")
+    .eq("id", subcategoryId)
+    .maybeSingle()
+  if (!subcategory) return { ok: false, error: "That subcategory no longer exists." }
+
   // Keep an existing Item ID unless one of the parts it is built from changed.
   let sku = current?.sku
   const idInputsChanged =
     !current ||
     current.vendor_id !== rest.vendor_id ||
-    current.category !== rest.category ||
+    current.subcategory_id !== subcategoryId ||
     current.name.trim().toLowerCase() !== rest.name.toLowerCase()
   if (idInputsChanged) {
-    const base = buildItemId(vendor.code as string, rest.category, rest.name)
+    const base = buildItemId(vendor.code as string, subcategory.code as string, rest.name)
     if (!base) return { ok: false, error: "Enter a product name with letters or numbers." }
     let query = supabase.from("bar_products").select("sku").like("sku", `${base.slice(0, -1)}%`)
     if (id) query = query.neq("id", id)
@@ -311,7 +322,8 @@ export async function saveProduct(input: unknown): Promise<Result> {
     if (!next) return { ok: false, error: "Too many products share that Item ID. Adjust the product name." }
     sku = next
   }
-  const fields = { ...rest, sku }
+  // The bar_products_sync_category trigger fills category_id and category from the subcategory.
+  const fields = { ...rest, sku, subcategory_id: subcategoryId }
 
   // Mirrors the bar_products_remove_discontinued_from_open_orders trigger, which
   // deletes these lines silently, so the admin can be told what was removed.
@@ -376,15 +388,15 @@ export async function deleteProduct(id: unknown): Promise<Result> {
   if (!session) return UNAUTHORIZED
   const parsed = uuid.safeParse(id)
   if (!parsed.success) return invalid(parsed)
-  const { error } = await session.supabase.from("bar_products").delete().eq("id", parsed.data)
+  const { error } = await session.supabase.rpc("delete_product", { p_product_id: parsed.data })
   if (error) {
-    if (error.code === "23503") {
-      return {
-        ok: false,
-        error: "This product has count or order history. Set it to Discontinue instead.",
-      }
-    }
-    return { ok: false, error: error.message }
+  if (error.code === "23503") {
+  return {
+  ok: false,
+  error: "This product is still in use. Set it to Discontinue instead, or merge it into another product.",
+  }
+  }
+  return { ok: false, error: error.message }
   }
   revalidateInventory()
   return { ok: true }

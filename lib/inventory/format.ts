@@ -1,14 +1,3 @@
-export const BAR_CATEGORIES = [
-  "Beer",
-  "Wine",
-  "Liquor",
-  "RTD Cocktail",
-  "NA Beverage",
-  "Mixer",
-  "Other",
-] as const
-export type BarCategory = (typeof BAR_CATEGORIES)[number]
-
 /** Matches the Container Size dropdown on the spreadsheet's Bar Products tab. */
 export const CONTAINER_SIZES = [
   "12 OZ",
@@ -21,6 +10,13 @@ export const CONTAINER_SIZES = [
   "5 Gal BiB",
 ] as const
 export type ContainerSize = (typeof CONTAINER_SIZES)[number]
+
+/** Standard container sizes followed by any custom sizes already in use. */
+export function sizeOptionsFrom(existing: string[]) {
+  const known = new Set<string>(CONTAINER_SIZES)
+  const added = [...new Set(existing.filter((s) => s && !known.has(s)))].sort()
+  return [...CONTAINER_SIZES, ...added]
+}
 
 export const PRODUCT_STATUSES = ["carry", "discontinue"] as const
 export type ProductStatus = (typeof PRODUCT_STATUSES)[number]
@@ -53,7 +49,7 @@ export function formatOrderQty(each: number, unit: OrderUnit | null, unitsPerCas
 }
 
 export type CountStatus = "draft" | "submitted"
-export type OrderStatus = "open" | "ordered" | "closed"
+export type OrderStatus = "open" | "ordered" | "closed" | "canceled"
 
 /** Both locations are in Pennsylvania; render every timestamp in Eastern time. */
 export const INVENTORY_TZ = "America/New_York"
@@ -62,6 +58,25 @@ export const ORDER_STATUS_LABEL: Record<OrderStatus, string> = {
   open: "Ordering",
   ordered: "Awaiting receipt",
   closed: "Closed",
+  canceled: "Canceled",
+}
+
+/** Per-supplier (v2) purchase orders use the Draft / Placed / Received wording. */
+export const PO_STATUS_LABEL: Record<OrderStatus, string> = {
+  open: "Draft",
+  ordered: "Placed",
+  closed: "Received",
+  canceled: "Canceled",
+}
+
+export function formatNumber(n: number | null | undefined, digits = 2): string {
+  if (n == null || !Number.isFinite(n)) return "—"
+  return Number(n.toFixed(digits)).toLocaleString("en-US")
+}
+
+const moneyFmt = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" })
+export function formatMoney(n: number | null | undefined): string {
+  return n == null || !Number.isFinite(n) ? "—" : moneyFmt.format(n)
 }
 
 export const COUNT_STATUS_LABEL: Record<CountStatus, string> = {

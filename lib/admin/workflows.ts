@@ -1,5 +1,5 @@
 import type { LucideIcon } from "lucide-react"
-import { CalendarDays, ClipboardList, Settings } from "lucide-react"
+import { BarChart3, CalendarDays, ClipboardList, Settings, Truck } from "lucide-react"
 import { COUNTS_VIEW, INVENTORY_VIEW, hasAny, type Permission } from "@/lib/admin/permissions"
 
 export interface WorkflowPage {
@@ -43,19 +43,41 @@ export const ADMIN_WORKFLOWS: AdminWorkflow[] = [
   },
   {
     id: "inventory",
-    label: "Manage Inventory / Ordering",
-    description: "Run weekly bar counts, build order sheets, and keep products and vendors up to date.",
+    label: "Manage Inventory",
+    description: "Run weekly bar counts and checklists, track stock levels, and keep the product list up to date.",
     icon: ClipboardList,
     home: "/admin/inventory",
     permission: INVENTORY_VIEW,
     pages: [
       { href: "/admin/inventory", label: "Overview", exact: true, permission: INVENTORY_VIEW },
+      { href: "/admin/inventory/stock", label: "Stock", permission: INVENTORY_VIEW },
       { href: "/admin/inventory/counts", label: "Counts", permission: COUNTS_VIEW },
+      { href: "/admin/inventory/checklists", label: "Checklists", permission: COUNTS_VIEW },
+      { href: "/admin/inventory/products", label: "Products", permission: ["inventory.manage"] },
+      { href: "/admin/inventory/setup", label: "Setup", permission: ["inventory.manage"] },
+    ],
+  },
+  {
+    id: "ordering",
+    label: "Manage Ordering",
+    description: "Build orders from the latest counts, reconcile supplier invoices, and manage vendors.",
+    icon: Truck,
+    home: "/admin/inventory/orders",
+    permission: ["orders.manage", "inventory.manage"],
+    pages: [
       { href: "/admin/inventory/orders", label: "Orders", permission: ["orders.manage"] },
       { href: "/admin/inventory/invoices", label: "Invoices", permission: ["orders.manage"] },
-      { href: "/admin/inventory/products", label: "Products", permission: ["inventory.manage"] },
       { href: "/admin/inventory/vendors", label: "Vendors", permission: ["inventory.manage"] },
     ],
+  },
+  {
+    id: "reports",
+    label: "Reports",
+    description: "Stock, counts, ordering, and invoice reports in one place, with CSV downloads for spreadsheets or your accountant.",
+    icon: BarChart3,
+    home: "/admin/inventory/reports",
+    permission: INVENTORY_VIEW,
+    pages: [{ href: "/admin/inventory/reports", label: "All reports", permission: INVENTORY_VIEW }],
   },
 ]
 
@@ -99,7 +121,19 @@ export function visibleSettings(held: readonly Permission[]): AdminWorkflow {
   return { ...SETTINGS_SECTION, pages: SETTINGS_SECTION.pages.filter((p) => canSee(p, held)) }
 }
 
-/** The workflow (or Settings) whose sub-menu applies to the current page. */
+/**
+ * The workflow (or Settings) whose sub-menu applies to the current page.
+ * Picks the most specific matching page, because Ordering pages live under
+ * `/admin/inventory/...` and would otherwise match Inventory's Overview prefix.
+ */
 export function workflowForPath(pathname: string, workflows: AdminWorkflow[]): AdminWorkflow | undefined {
-  return workflows.find((w) => w.pages.some((p) => isPathActive(pathname, p.href)))
+  let best: { workflow: AdminWorkflow; length: number } | undefined
+  for (const workflow of workflows) {
+    for (const page of workflow.pages) {
+      if (isPathActive(pathname, page.href) && page.href.length > (best?.length ?? -1)) {
+        best = { workflow, length: page.href.length }
+      }
+    }
+  }
+  return best?.workflow
 }
