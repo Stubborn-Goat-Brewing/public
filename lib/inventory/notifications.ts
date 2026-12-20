@@ -198,6 +198,36 @@ export async function notifyRunReady(run: {
   })
 }
 
+/** A checklist is still open late in the day. Unassigned ones go to operations. */
+export async function notifyRunReminder(run: {
+  runId: string
+  dueOn: string
+  today: string
+  routineName: string
+  locationName: string | null
+  email: string | null
+  displayName: string | null
+}) {
+  const overdue = run.dueOn < run.today
+  const status = overdue ? `overdue since ${formatDay(run.dueOn)}` : "due today"
+  const staff: Staff = { user_id: "", email: run.email ?? "", display_name: run.displayName }
+  await send({
+    to: run.email ?? undefined,
+    subject: `Reminder: ${run.routineName} is ${status}`,
+    heading: overdue ? "This inventory is overdue" : "This inventory isn't finished yet",
+    intro: run.email
+      ? `${greeting(staff)} this checklist assigned to you is still open.`
+      : "This checklist is still open and nobody is assigned to it.",
+    details: [
+      ["Routine", run.routineName],
+      ["Location", run.locationName],
+      ["Due", formatDay(run.dueOn)],
+      ["Assigned to", run.email ? staffName(staff) : "Nobody"],
+    ],
+    path: `/admin/inventory/checklists/${run.runId}`,
+  })
+}
+
 /** This person was pre-assigned to cover a future date. */
 export async function notifyDateCovered({ supabase, userId, routineId, assignedBy, dueOn }: AssignmentEmail & { dueOn: string }) {
   const [staff, routine] = await Promise.all([loadStaff(supabase, userId), loadRoutine(supabase, routineId)])
