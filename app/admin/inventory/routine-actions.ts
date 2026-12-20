@@ -31,6 +31,7 @@ const routineSchema = z
     includeStations: z.boolean(),
     criticalOnly: z.boolean(),
     isActive: z.boolean(),
+    defaultAssigneeId: z.string().uuid().nullable(),
   })
   .refine((r) => r.frequency !== "weekly" || r.weekday !== null, { message: "Choose a day of the week." })
   .refine((r) => r.frequency !== "monthly" || r.monthDay !== null, { message: "Choose a day of the month." })
@@ -60,6 +61,7 @@ export async function saveRoutine(input: unknown): Promise<Result> {
     include_stations: isCheck && v.includeStations,
     critical_only: isCheck && v.criticalOnly,
     is_active: v.isActive,
+    default_assignee_id: v.defaultAssigneeId,
     updated_at: new Date().toISOString(),
   }
   // A routine stays at its site: its runs and counts are tied to that location.
@@ -71,6 +73,42 @@ export async function saveRoutine(input: unknown): Promise<Result> {
   revalidatePath(SETUP_PATH)
   revalidatePath(CHECKLISTS_PATH)
   return { ok: true, id: data.id }
+}
+
+export async function assignRun(input: unknown): Promise<Result> {
+  const session = await getAdminSession()
+  if (!session || !hasAny(session.permissions, "inventory.manage")) return DENIED
+  const parsed = z.object({ runId: z.string().uuid(), userId: z.string().uuid().nullable() }).safeParse(input)
+  if (!parsed.success) return invalid(parsed.error)
+  const { error } = await session.supabase.rpc("assign_routine_run", {
+    p_run_id: parsed.data.runId,
+    p_user_id: parsed.data.userId,
+  })
+  if (error) return { ok: false, error: error.message }
+  revalidatePath(CHECKLISTS_PATH)
+  return { ok: true }
+}
+
+export async function setRoutineAssignment(input: unknown): Promise<Result> {
+  const session = await getAdminSession()
+  if (!session || !hasAny(session.permissions, "inventory.manage")) return DENIED
+  const parsed = z
+    .object({
+      routineId: z.string().uuid(),
+      dueOn: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Pick a valid date."),
+      userId: z.string().uuid().nullable(),
+    })
+    .safeParse(input)
+  if (!parsed.success) return invalid(parsed.error)
+  const { error } = await session.supabase.rpc("set_routine_assignment", {
+    p_routine_id: parsed.data.routineId,
+    p_due_on: parsed.data.dueOn,
+    p_user_id: parsed.data.userId,
+  })
+  if (error) return { ok: false, error: error.message }
+  revalidatePath(SETUP_PATH)
+  revalidatePath(CHECKLISTS_PATH)
+  return { ok: true }
 }
 
 export async function deleteRoutine(id: unknown): Promise<Result> {

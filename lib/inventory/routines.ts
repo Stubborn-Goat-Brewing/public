@@ -26,6 +26,32 @@ export function describeSchedule(r: RoutineSchedule) {
   return `Monthly on the ${d}${suffix}`
 }
 
+export interface StaffOption {
+  user_id: string
+  display_name: string | null
+  email: string
+}
+
+export function staffName(s: Pick<StaffOption, "display_name" | "email">) {
+  return s.display_name?.trim() || s.email
+}
+
+/** The next `count` dates (YYYY-MM-DD, starting at `fromIso`) this routine is due, within a year. */
+export function upcomingDueDates(r: RoutineSchedule, fromIso: string, count: number) {
+  const [y, m, d] = fromIso.split("-").map(Number)
+  const day = new Date(Date.UTC(y, m - 1, d))
+  const out: string[] = []
+  for (let i = 0; i <= 366 && out.length < count; i++) {
+    const matches =
+      r.frequency === "daily" ||
+      (r.frequency === "weekly" && day.getUTCDay() === (r.weekday ?? 1)) ||
+      (r.frequency === "monthly" && day.getUTCDate() === (r.month_day ?? 1))
+    if (matches) out.push(day.toISOString().slice(0, 10))
+    day.setUTCDate(day.getUTCDate() + 1)
+  }
+  return out
+}
+
 /** Today's date in the bar's time zone, as YYYY-MM-DD. */
 export function todayInBarTz(now = new Date()) {
   return new Intl.DateTimeFormat("en-CA", { timeZone: "America/New_York" }).format(now)

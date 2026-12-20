@@ -2,14 +2,15 @@
 
 import Link from "next/link"
 import { useRouter } from "next/navigation"
-import { useTransition } from "react"
+import { useState, useTransition } from "react"
 import { CheckCircle2, ClipboardCheck, ListChecks } from "lucide-react"
 import { toast } from "sonner"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
-import { startRoutineCount } from "@/app/admin/inventory/routine-actions"
+import { assignRun, startRoutineCount } from "@/app/admin/inventory/routine-actions"
+import { AssigneeSelect } from "@/components/admin/inventory/assignee-select"
 import { DeleteRecordButton } from "@/components/admin/inventory/delete-record-button"
-import { formatDueDate } from "@/lib/inventory/routines"
+import { formatDueDate, type StaffOption } from "@/lib/inventory/routines"
 
 export interface RunCard {
   id: string
@@ -23,6 +24,8 @@ export interface RunCard {
   countId: string | null
   countOpen: boolean
   locationId: number
+  assigneeId: string | null
+  assigneeName: string | null
 }
 
 export function RoutineRunList({
@@ -30,12 +33,18 @@ export function RoutineRunList({
   done,
   canRun,
   canDelete,
+  canAssign,
+  staff,
+  viewerId,
   emptyHint,
 }: {
   open: RunCard[]
   done: RunCard[]
   canRun: boolean
   canDelete: boolean
+  canAssign: boolean
+  staff: StaffOption[]
+  viewerId: string
   emptyHint: string
 }) {
   return (
@@ -56,13 +65,20 @@ export function RoutineRunList({
                   <div className="flex flex-wrap items-center gap-2">
                     <span className="font-medium text-foreground">{run.name}</span>
                     <StateBadge state={run.state} />
+                    {run.assigneeId === viewerId ? <Badge variant="outline">Assigned to you</Badge> : null}
                   </div>
                   <p className="text-sm leading-relaxed text-muted-foreground">
                     {run.type === "check" ? "Quick check" : "Count"} · {run.schedule} · due {formatDueDate(run.dueOn)}
                   </p>
+                  {canAssign ? null : (
+                    <p className="text-sm leading-relaxed text-muted-foreground">
+                      Responsible: <span className="text-foreground">{run.assigneeName ?? "Unassigned"}</span>
+                    </p>
+                  )}
                 </div>
               </div>
-              <div className="flex items-center gap-2 self-start sm:self-auto">
+              <div className="flex flex-wrap items-center gap-2 self-start sm:self-auto">
+                {canAssign ? <RunAssignee run={run} staff={staff} /> : null}
                 {canDelete && !run.countId ? (
                   <DeleteRecordButton
                     kind="checklist"
@@ -113,6 +129,33 @@ function StateBadge({ state }: { state: RunCard["state"] }) {
   if (state === "overdue") return <Badge variant="destructive">Overdue</Badge>
   if (state === "today") return <Badge>Due today</Badge>
   return <Badge variant="secondary">Open</Badge>
+}
+
+function RunAssignee({ run, staff }: { run: RunCard; staff: StaffOption[] }) {
+  const [value, setValue] = useState(run.assigneeId)
+  const [pending, start] = useTransition()
+  return (
+    <AssigneeSelect
+      value={value}
+      staff={staff}
+      ariaLabel={`Responsible for ${run.name}, due ${formatDueDate(run.dueOn)}`}
+      disabled={pending}
+      className="w-48"
+      onChange={(userId) => {
+        const previous = value
+        setValue(userId)
+        start(async () => {
+          const res = await assignRun({ runId: run.id, userId })
+          if (!res.ok) {
+            setValue(previous)
+            toast.error(res.error ?? "Could not reassign.")
+            return
+          }
+          toast.success("Reassigned.")
+        })
+      }}
+    />
+  )
 }
 
 function RunAction({ run }: { run: RunCard }) {

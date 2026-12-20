@@ -11,13 +11,17 @@ import { Switch } from "@/components/ui/switch"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { deleteRoutine, saveRoutine } from "@/app/admin/inventory/routine-actions"
+import { AssigneeSelect } from "@/components/admin/inventory/assignee-select"
+import { RoutineCoverage, type RoutineAssignment } from "@/components/admin/inventory/routine-coverage"
 import { FREQUENCIES, FREQUENCY_LABELS, type Frequency } from "@/lib/inventory/item-setup"
 import {
   ROUTINE_TYPES,
   ROUTINE_TYPE_LABELS,
   WEEKDAY_LABELS,
   describeSchedule,
+  staffName,
   type RoutineType,
+  type StaffOption,
 } from "@/lib/inventory/routines"
 
 export interface SetupRoutine {
@@ -33,6 +37,7 @@ export interface SetupRoutine {
   include_stations: boolean
   critical_only: boolean
   is_active: boolean
+  default_assignee_id: string | null
 }
 
 type Category = { id: number; name: string }
@@ -41,10 +46,14 @@ export function SetupRoutines({
   locations,
   routines,
   categories,
+  staff,
+  assignments,
 }: {
   locations: { id: number; name: string }[]
   routines: SetupRoutine[]
   categories: Category[]
+  staff: StaffOption[]
+  assignments: RoutineAssignment[]
 }) {
   if (locations.length === 0) return <p className="text-sm text-muted-foreground">Add a location first.</p>
   return (
@@ -62,6 +71,8 @@ export function SetupRoutines({
             locationId={l.id}
             routines={routines.filter((r) => r.location_id === l.id)}
             categories={categories}
+            staff={staff}
+            assignments={assignments}
           />
         </TabsContent>
       ))}
@@ -73,12 +84,22 @@ function SiteRoutines({
   locationId,
   routines,
   categories,
+  staff,
+  assignments,
 }: {
   locationId: number
   routines: SetupRoutine[]
   categories: Category[]
+  staff: StaffOption[]
+  assignments: RoutineAssignment[]
 }) {
   const [editing, setEditing] = useState<string | "new" | null>(null)
+  const [covering, setCovering] = useState<string | null>(null)
+  const nameOf = (id: string | null) => {
+    if (!id) return null
+    const s = staff.find((p) => p.user_id === id)
+    return s ? staffName(s) : "Former staff member"
+  }
   const blank: SetupRoutine = {
     id: "",
     location_id: locationId,
@@ -92,6 +113,7 @@ function SiteRoutines({
     include_stations: false,
     critical_only: false,
     is_active: true,
+    default_assignee_id: null,
   }
   const categoryName = new Map(categories.map((c) => [c.id, c.name]))
 
@@ -104,8 +126,9 @@ function SiteRoutines({
         {routines.map((r) => (
           <li key={r.id} className="p-4">
             {editing === r.id ? (
-              <RoutineForm initial={r} categories={categories} onDone={() => setEditing(null)} />
+              <RoutineForm initial={r} categories={categories} staff={staff} onDone={() => setEditing(null)} />
             ) : (
+              <div className="flex flex-col gap-4">
               <div className="flex items-start justify-between gap-3">
                 <div className="min-w-0">
                   <div className="flex flex-wrap items-center gap-2">
@@ -124,17 +147,40 @@ function SiteRoutines({
                     {r.include_stations ? " · incl. stations" : ""}
                     {r.critical_only ? " · critical items only" : ""}
                   </p>
+                  <p className="text-sm leading-relaxed text-muted-foreground">
+                    Responsible:{" "}
+                    <span className="text-foreground">{nameOf(r.default_assignee_id) ?? "Unassigned"}</span>
+                  </p>
                 </div>
-                <Button variant="ghost" size="sm" onClick={() => setEditing(r.id)}>
-                  Edit
-                </Button>
+                <div className="flex shrink-0 items-center gap-1">
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    aria-expanded={covering === r.id}
+                    onClick={() => setCovering(covering === r.id ? null : r.id)}
+                  >
+                    Cover dates
+                  </Button>
+                  <Button variant="ghost" size="sm" onClick={() => setEditing(r.id)}>
+                    Edit
+                  </Button>
+                </div>
+              </div>
+              {covering === r.id ? (
+                <RoutineCoverage
+                  routine={r}
+                  staff={staff}
+                  defaultName={nameOf(r.default_assignee_id)}
+                  assignments={assignments.filter((a) => a.routine_id === r.id)}
+                />
+              ) : null}
               </div>
             )}
           </li>
         ))}
         {editing === "new" ? (
           <li className="p-4">
-            <RoutineForm initial={blank} categories={categories} onDone={() => setEditing(null)} />
+            <RoutineForm initial={blank} categories={categories} staff={staff} onDone={() => setEditing(null)} />
           </li>
         ) : null}
       </ul>
@@ -151,10 +197,12 @@ function SiteRoutines({
 function RoutineForm({
   initial,
   categories,
+  staff,
   onDone,
 }: {
   initial: SetupRoutine
   categories: Category[]
+  staff: StaffOption[]
   onDone: () => void
 }) {
   const [v, setV] = useState(initial)
@@ -181,6 +229,7 @@ function RoutineForm({
         includeStations: v.include_stations,
         criticalOnly: v.critical_only,
         isActive: v.is_active,
+        defaultAssigneeId: v.default_assignee_id,
       })
       if (!res.ok) {
         toast.error(res.error ?? "Could not save.")
@@ -222,6 +271,18 @@ function RoutineForm({
             onChange={(e) => set("name", e.target.value)}
             required
           />
+        </div>
+        <div className="flex flex-col gap-1.5 sm:col-span-2">
+          <Label htmlFor={`${idBase}-assignee`}>Responsible person</Label>
+          <AssigneeSelect
+            id={`${idBase}-assignee`}
+            value={v.default_assignee_id}
+            staff={staff}
+            onChange={(id) => set("default_assignee_id", id)}
+          />
+          <p className="text-sm leading-relaxed text-muted-foreground">
+            Assigned to each new checklist by default. Use Cover dates to hand specific days to someone else.
+          </p>
         </div>
         <div className="flex flex-col gap-1.5">
           <Label htmlFor={`${idBase}-type`}>Type</Label>

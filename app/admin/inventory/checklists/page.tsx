@@ -5,7 +5,13 @@ import { AdminShell } from "@/components/admin/admin-shell"
 import { InventoryHeader } from "@/components/admin/inventory/inventory-subnav"
 import { RoutineRunList, type RunCard } from "@/components/admin/inventory/routine-run-list"
 import { Button } from "@/components/ui/button"
-import { describeSchedule, todayInBarTz, type RoutineSchedule } from "@/lib/inventory/routines"
+import {
+  describeSchedule,
+  staffName,
+  todayInBarTz,
+  type RoutineSchedule,
+  type StaffOption,
+} from "@/lib/inventory/routines"
 
 export const metadata = {
   title: "Checklists | Admin",
@@ -21,12 +27,13 @@ interface RunRow {
   completed_by_email: string | null
   count_id: string | null
   skipped_at: string | null
+  assignee_id: string | null
   routine: (RoutineSchedule & { id: string; name: string; routine_type: "check" | "count"; location_id: number; is_active: boolean }) | null
   count: { status: string } | null
 }
 
 export default async function ChecklistsPage() {
-  const { email, supabase, permissions } = await requireAdmin(COUNTS_VIEW)
+  const { email, userId, supabase, permissions } = await requireAdmin(COUNTS_VIEW)
   const canRun = hasAny(permissions, "inventory.count")
   const canManage = hasAny(permissions, "inventory.manage")
 
@@ -37,14 +44,19 @@ export default async function ChecklistsPage() {
   if (canRun) await Promise.all(sites.map((s) => supabase.rpc("ensure_routine_runs", { p_location_id: s.id })))
 
   const since = new Date(Date.now() - 45 * 86_400_000).toISOString().slice(0, 10)
-  const { data: runs } = await supabase
-    .from("routine_runs")
-    .select(
-      "id, due_on, completed_at, completed_by_email, count_id, skipped_at, routine:count_routines(id, name, routine_type, frequency, weekday, month_day, location_id, is_active), count:inventory_counts!routine_runs_count_id_fkey(status)",
-    )
-    .gte("due_on", since)
-    .order("due_on", { ascending: false })
-    .limit(500)
+  const [{ data: runs }, { data: staffRows }] = await Promise.all([
+    supabase
+      .from("routine_runs")
+      .select(
+        "id, due_on, completed_at, completed_by_email, count_id, skipped_at, assignee_id, routine:count_routines(id, name, routine_type, frequency, weekday, month_day, location_id, is_active), count:inventory_counts!routine_runs_count_id_fkey(status)",
+      )
+      .gte("due_on", since)
+      .order("due_on", { ascending: false })
+      .limit(500),
+    supabase.rpc("assignable_staff"),
+  ])
+  const staff = (staffRows ?? []) as StaffOption[]
+  const staffById = new Map(staff.map((s) => [s.user_id, staffName(s)]))
 
   const rows = ((runs ?? []) as unknown as RunRow[]).filter((r) => r.routine && !r.skipped_at)
   const latestDue = new Map<string, string>()
@@ -69,6 +81,8 @@ export default async function ChecklistsPage() {
       countId: r.count_id,
       countOpen: r.count?.status === "draft",
       locationId: routine.location_id,
+      assigneeId: r.assignee_id,
+      assigneeName: r.assignee_id ? (staffById.get(r.assignee_id) ?? "Former staff member") : null,
     }
   }
 
@@ -104,6 +118,9 @@ export default async function ChecklistsPage() {
                 done={done}
                 canRun={canRun}
                 canDelete={canManage}
+                canAssign={canManage}
+                staff={staff}
+                viewerId={userId}
                 emptyHint={
                   canManage
                     ? "Nothing due. Add routines in Setup to schedule checks and counts."
