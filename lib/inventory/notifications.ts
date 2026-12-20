@@ -174,6 +174,30 @@ export async function notifyRunAssigned({ supabase, userId, routineId, assignedB
   })
 }
 
+/** The daily job opened a checklist assigned to this person. */
+export async function notifyRunReady(run: {
+  runId: string
+  dueOn: string
+  routineName: string
+  locationName: string | null
+  email: string
+  displayName: string | null
+}) {
+  const staff: Staff = { user_id: "", email: run.email, display_name: run.displayName }
+  await send({
+    to: run.email,
+    subject: `Inventory ready: ${run.routineName}, ${formatDay(run.dueOn)}`,
+    heading: "Your inventory is ready",
+    intro: `${greeting(staff)} this checklist is open and assigned to you.`,
+    details: [
+      ["Routine", run.routineName],
+      ["Location", run.locationName],
+      ["Due", formatDay(run.dueOn)],
+    ],
+    path: `/admin/inventory/checklists/${run.runId}`,
+  })
+}
+
 /** This person was pre-assigned to cover a future date. */
 export async function notifyDateCovered({ supabase, userId, routineId, assignedBy, dueOn }: AssignmentEmail & { dueOn: string }) {
   const [staff, routine] = await Promise.all([loadStaff(supabase, userId), loadRoutine(supabase, routineId)])
