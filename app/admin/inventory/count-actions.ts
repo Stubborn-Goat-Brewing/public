@@ -178,6 +178,18 @@ export async function finalizeCountV2(input: unknown): Promise<Result & { adjust
   return { ok: true, adjustments: (data as { adjustments: number } | null)?.adjustments ?? 0 }
 }
 
+export async function reopenCount(countId: unknown): Promise<Result & { adjustmentsRemoved?: number }> {
+  const session = await getAdminSession()
+  if (!session || !hasAny(session.permissions, "inventory.manage")) return UNAUTHORIZED
+  const parsed = uuid.safeParse(countId)
+  if (!parsed.success) return invalid(parsed)
+  const { data, error } = await session.supabase.rpc("reopen_count", { p_count_id: parsed.data })
+  if (error) return { ok: false, error: error.message }
+  revalidate(parsed.data)
+  revalidatePath("/admin/inventory/checklists")
+  return { ok: true, adjustmentsRemoved: (data as { adjustments_removed: number } | null)?.adjustments_removed ?? 0 }
+}
+
 export async function deleteCount(countId: unknown): Promise<Result> {
   const session = await getAdminSession()
   if (!session || !hasAny(session.permissions, "inventory.manage")) return UNAUTHORIZED
