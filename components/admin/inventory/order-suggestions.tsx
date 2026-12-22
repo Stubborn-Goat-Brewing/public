@@ -36,6 +36,9 @@ export interface SuggestionRow {
   below_minimum: boolean
   last_counted_at: string | null
   is_stale: boolean
+  /** Single-container unit (bottle, can, each) used for readable quantities. */
+  each_unit_name: string
+  each_factor: number
 }
 
 const NO_VENDOR = "none"
@@ -43,6 +46,32 @@ const NO_VENDOR = "none"
 function inUnits(base: number | null, factor: number) {
   if (base == null) return "—"
   return formatNumber(base / (factor || 1), 1)
+}
+
+function pluralize(unit: string, n: number) {
+  if (Math.abs(n) === 1 || /^each$/i.test(unit) || /s$/i.test(unit)) return unit
+  if (/(x|ch|sh)$/i.test(unit)) return `${unit}es`
+  return `${unit}s`
+}
+
+function Quantity({ base, row }: { base: number | null; row: SuggestionRow }) {
+  if (base == null) return <>—</>
+  const eachFactor = row.each_factor || 1
+  const eaches = Number((base / eachFactor).toFixed(1))
+  const packFactor = row.pack_factor || 1
+  const showPack = packFactor !== eachFactor
+  return (
+    <span className="flex flex-col items-end">
+      <span>
+        {formatNumber(eaches, 1)} {pluralize(row.each_unit_name, eaches)}
+      </span>
+      {showPack ? (
+        <span className="text-xs text-muted-foreground">
+          {inUnits(base, packFactor)} {row.purchase_unit_name}
+        </span>
+      ) : null}
+    </span>
+  )
 }
 
 export function OrderSuggestions({
@@ -211,7 +240,11 @@ export function OrderSuggestions({
                                 href={`/admin/inventory/orders/${r.draft_po_id}`}
                                 className="text-xs text-primary underline-offset-4 hover:underline"
                               >
-                                {inUnits(r.draft_base, f)} {r.purchase_unit_name} already on a draft
+                                {inUnits(r.draft_base, f)} {r.purchase_unit_name}
+                                {r.draft_base != null && (r.each_factor || 1) !== f
+                                  ? ` (${formatNumber(r.draft_base / (r.each_factor || 1), 1)} ${pluralize(r.each_unit_name, r.draft_base / (r.each_factor || 1))})`
+                                  : ""}{" "}
+                                already on a draft
                               </Link>
                             ) : null}
                             {key === NO_VENDOR ? (
@@ -232,11 +265,15 @@ export function OrderSuggestions({
                               </Select>
                             ) : null}
                           </TableCell>
-                          <TableCell className="text-right tabular-nums">{inUnits(r.usable_base, f)}</TableCell>
                           <TableCell className="text-right tabular-nums">
-                            {r.outstanding_base > 0 ? inUnits(r.outstanding_base, f) : "—"}
+                            <Quantity base={r.usable_base} row={r} />
                           </TableCell>
-                          <TableCell className="text-right tabular-nums">{inUnits(r.target_base, f)}</TableCell>
+                          <TableCell className="text-right tabular-nums">
+                            {r.outstanding_base > 0 ? <Quantity base={r.outstanding_base} row={r} /> : "—"}
+                          </TableCell>
+                          <TableCell className="text-right tabular-nums">
+                            <Quantity base={r.target_base} row={r} />
+                          </TableCell>
                           <TableCell>
                             <div className="flex items-center gap-2">
                               <label htmlFor={inputId} className="sr-only">
@@ -278,7 +315,8 @@ export function OrderSuggestions({
         })
       )}
       <p className="text-xs text-muted-foreground">
-        Quantities are in each supplier&apos;s purchase unit. Saving again updates the existing draft instead of adding to it.
+        On hand, on the way, and target are shown in single bottles or units, with the purchase unit underneath. Order
+        quantities are in each supplier&apos;s purchase unit. Saving again updates the existing draft instead of adding to it.
       </p>
     </div>
   )

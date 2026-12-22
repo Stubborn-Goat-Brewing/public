@@ -14,6 +14,7 @@ import {
 } from "@/app/admin/inventory/order-actions"
 import { OrderStatusBadge } from "@/components/admin/inventory/status-badge"
 import { ReceiveDialog } from "@/components/admin/inventory/receive-dialog"
+import { VendorOrderingDialog, type OrderVendorInfo } from "@/components/admin/inventory/vendor-ordering-dialog"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
@@ -112,12 +113,14 @@ export function SupplierOrderView({
   products,
   areas,
   receipts,
+  vendorInfo,
 }: {
   order: PoOrder
   lines: PoLine[]
   products: PoProduct[]
   areas: { id: string; name: string }[]
   receipts: PoReceipt[]
+  vendorInfo: OrderVendorInfo | null
 }) {
   const router = useRouter()
   const [isPending, startTransition] = useTransition()
@@ -167,6 +170,7 @@ export function SupplierOrderView({
           <p className="text-sm text-muted-foreground">Estimated total {formatMoney(estTotal)}</p>
         </div>
         <div className="flex flex-wrap gap-2">
+          {vendorInfo ? <VendorOrderingDialog vendor={vendorInfo} /> : null}
           {isDraft ? (
             <Button onClick={() => run(() => placeOrder({ poId: order.id }), "Order placed")} disabled={isPending || lines.length === 0}>
               Mark as placed

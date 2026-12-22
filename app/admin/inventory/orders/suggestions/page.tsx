@@ -26,6 +26,19 @@ const NUMERIC_FIELDS = [
   "est_cost",
 ] as const
 
+const MEASURE_UNITS = new Set(["ml", "l", "oz", "fl oz", "floz", "g", "kg", "lb", "lbs", "gal", "qt", "pt"])
+
+/**
+ * The single-container unit staff think in (bottle, can, each). Measured bases like mL
+ * use the smallest defined unit; count bases like "each" are already single containers.
+ */
+function eachUnit(baseUnit: string, units: { name: string; factor: number }[]) {
+  const candidates = units.filter((u) => u.factor > 0)
+  if (baseUnit && !MEASURE_UNITS.has(baseUnit.trim().toLowerCase())) candidates.push({ name: baseUnit, factor: 1 })
+  const smallest = candidates.sort((a, b) => a.factor - b.factor)[0]
+  return smallest ?? { name: baseUnit || "each", factor: 1 }
+}
+
 export default async function OrderSuggestionsPage({ searchParams }: { searchParams: Promise<{ location?: string }> }) {
   const { email, supabase } = await requireAdmin("orders.manage")
   const { location } = await searchParams
@@ -42,10 +55,25 @@ export default async function OrderSuggestionsPage({ searchParams }: { searchPar
     supabase.from("vendors").select("id, name").eq("is_active", true).order("name"),
   ])
 
-  const rows: SuggestionRow[] = ((data ?? []) as Record<string, unknown>[])
+  const rawRows = (data ?? []) as Record<string, unknown>[]
+  const productIds = [...new Set(rawRows.map((r) => String(r.product_id)))]
+  const { data: itemUnits } = productIds.length
+    ? await supabase.from("item_units").select("product_id, name, factor").in("product_id", productIds)
+    : { data: [] }
+  const unitsByProduct = new Map<string, { name: string; factor: number }[]>()
+  for (const u of (itemUnits ?? []) as { product_id: string; name: string; factor: number | string }[]) {
+    const list = unitsByProduct.get(u.product_id) ?? []
+    list.push({ name: u.name, factor: Number(u.factor) })
+    unitsByProduct.set(u.product_id, list)
+  }
+
+  const rows: SuggestionRow[] = rawRows
     .map((r) => {
       const row = { ...r } as Record<string, unknown>
       for (const f of NUMERIC_FIELDS) row[f] = r[f] == null ? null : Number(r[f])
+      const each = eachUnit(String(r.base_unit ?? ""), unitsByProduct.get(String(r.product_id)) ?? [])
+      row.each_unit_name = each.name
+      row.each_factor = each.factor
       return row as unknown as SuggestionRow
     })
     .sort((a, b) => a.product_label.localeCompare(b.product_label))
