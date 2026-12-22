@@ -371,7 +371,7 @@ export async function saveProduct(input: unknown): Promise<Result> {
 
   if (locations.length) {
     const { error } = await supabase
-      .from("bar_product_locations")
+      .from("product_locations")
       .upsert(
         locations.map((l) => ({ ...l, product_id: productId })),
         { onConflict: "product_id,location_id" },

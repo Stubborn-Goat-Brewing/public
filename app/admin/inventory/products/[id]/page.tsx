@@ -64,7 +64,7 @@ export default async function ProductHistoryPage({ params }: { params: Promise<{
   const { data: product } = await supabase
     .from("products")
     .select(
-      "id, sku, brand, name, container_size, units_per_case, order_unit, category, notes, bar_product_locations(location_id, is_stocked, par_level), vendor, vendor_id, status, category_id, subcategory_id, item_kind, base_unit, count_method, count_unit_id, count_frequency, is_perishable, track_received_date, track_opened_date, track_expiry_date, shelf_life_days_after_receipt, shelf_life_days_after_opening, expiry_warning_days, barcode",
+      "id, sku, brand, name, container_size, units_per_case, order_unit, category, notes, product_locations(location_id, is_stocked, par_level), vendor, vendor_id, status, category_id, subcategory_id, item_kind, base_unit, count_method, count_unit_id, count_frequency, is_perishable, track_received_date, track_opened_date, track_expiry_date, shelf_life_days_after_receipt, shelf_life_days_after_opening, expiry_warning_days, barcode",
     )
     .eq("id", id)
     .maybeSingle()

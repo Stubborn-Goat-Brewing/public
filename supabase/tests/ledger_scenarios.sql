@@ -98,7 +98,7 @@ begin
   insert into public.products (sku, brand, name, container_size, units_per_case, vendor, category, vendor_id)
   values ('ZZ-SCN-Q', 'Scenario', 'Quarantine ale', '12 oz', 24, 'Scenario Supplier', 'Beer', v_vendor) returning id into p_q;
 
-  insert into public.bar_product_locations (product_id, location_id, is_stocked, par_level)
+  insert into public.product_locations (product_id, location_id, is_stocked, par_level)
   select p, v_loc, true, 10 from unnest(array[p_a, p_b, p_c, p_r, p_d, p_q]) p;
   insert into public.item_storage_areas (product_id, area_id)
   values (p_a, a_x), (p_a, a_y), (p_b, a_x), (p_b, a_y), (p_c, a_x), (p_r, a_x), (p_d, a_x), (p_q, a_x);

@@ -43,7 +43,7 @@ export interface ProductRow {
   subcategory_id: number | null
   status: ProductStatus
   notes: string | null
-  bar_product_locations: { location_id: number; is_stocked: boolean; par_level: number }[]
+  product_locations: { location_id: number; is_stocked: boolean; par_level: number }[]
 }
 
 export type VendorOption = { id: string; name: string; code: string; is_active: boolean }
@@ -96,7 +96,7 @@ export function ProductDetailsForm({
   })
   const [pars, setPars] = useState(() =>
     locations.map((l) => {
-      const pl = product?.bar_product_locations.find((x) => x.location_id === l.id)
+      const pl = product?.product_locations.find((x) => x.location_id === l.id)
       return {
         location_id: l.id,
         name: l.name,

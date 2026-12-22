@@ -80,10 +80,10 @@ export async function SupplierOrder({ id, supabase }: { id: string; supabase: Ad
       order.status === "open" || order.status === "ordered"
         ? supabase
             .from("products")
-            .select(`${PRODUCT_SELECT}, bar_product_locations!inner(location_id, is_stocked)`)
+            .select(`${PRODUCT_SELECT}, product_locations!inner(location_id, is_stocked)`)
             .eq("status", "carry")
-            .eq("bar_product_locations.location_id", order.location_id)
-            .eq("bar_product_locations.is_stocked", true)
+            .eq("product_locations.location_id", order.location_id)
+            .eq("product_locations.is_stocked", true)
             .order("brand")
             .order("name")
         : Promise.resolve({ data: [] as ProductRow[] }),

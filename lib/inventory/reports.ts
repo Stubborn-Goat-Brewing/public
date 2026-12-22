@@ -198,7 +198,7 @@ async function stockReport(ctx: Ctx): Promise<ReportResult> {
 
 export async function lowStockRows(ctx: Ctx) {
   let q = ctx.supabase
-    .from("bar_product_locations")
+    .from("product_locations")
     .select("product_id, location_id, low_stock_threshold, target_qty_base, par_level")
     .eq("is_stocked", true)
   if (ctx.locationId) q = q.eq("location_id", ctx.locationId)
