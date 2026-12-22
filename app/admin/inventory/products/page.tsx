@@ -3,6 +3,7 @@ import { AdminShell } from "@/components/admin/admin-shell"
 import { InventoryHeader } from "@/components/admin/inventory/inventory-subnav"
 import { ProductsTable, type ProductRow, type VendorOption } from "@/components/admin/inventory/products-table"
 import type { CategoryOption } from "@/components/admin/inventory/item-setup-form"
+import type { StorageAreaOption } from "@/components/admin/inventory/bulk-update-dialog"
 
 export const metadata = {
   title: "Products | Admin",
@@ -20,11 +21,13 @@ export default async function ProductsPage() {
     { data: vendors },
     { data: setupCats },
     { data: setupSubs },
+    { data: areas },
+    { data: areaLinks },
   ] = await Promise.all([
     supabase
       .from("products")
       .select(
-        "id, sku, brand, name, container_size, units_per_case, order_unit, vendor, vendor_id, category, category_id, subcategory_id, status, notes, product_locations(location_id, is_stocked, par_level)",
+        "id, sku, brand, name, container_size, units_per_case, order_unit, vendor, vendor_id, category, category_id, subcategory_id, status, notes, product_locations(location_id, is_stocked, par_level, status)",
       )
       .order("sort_order")
       .order("brand"),
@@ -35,6 +38,8 @@ export default async function ProductsPage() {
       .from("inventory_subcategories")
       .select("id, category_id, name, code, is_active, frequency_override")
       .order("name"),
+    supabase.from("storage_areas").select("id, location_id, name, is_active").order("sort_order"),
+    supabase.from("item_storage_areas").select("product_id, area_id"),
   ])
 
   const categories: CategoryOption[] = (setupCats ?? []).map((c) => ({
@@ -61,6 +66,8 @@ export default async function ProductsPage() {
           locations={(locations ?? []) as { id: number; name: string; is_active: boolean }[]}
           vendors={(vendors ?? []) as VendorOption[]}
           categories={categories}
+          areas={(areas ?? []) as StorageAreaOption[]}
+          areaLinks={(areaLinks ?? []) as { product_id: string; area_id: string }[]}
         />
       )}
     </AdminShell>

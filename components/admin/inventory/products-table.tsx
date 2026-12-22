@@ -2,7 +2,9 @@
 
 import { useMemo, useState } from "react"
 import Link from "next/link"
-import { Pencil, Plus, Search } from "lucide-react"
+import { useRouter } from "next/navigation"
+import { Layers, Pencil, Plus, Search, X } from "lucide-react"
+import { BulkUpdateDialog, type StorageAreaOption } from "./bulk-update-dialog"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog"
@@ -28,16 +30,43 @@ export function ProductsTable({
   locations,
   vendors,
   categories,
+  areas,
+  areaLinks,
 }: {
   products: ProductRow[]
   locations: Location[]
   vendors: VendorOption[]
   categories: CategoryOption[]
+  areas: StorageAreaOption[]
+  areaLinks: { product_id: string; area_id: string }[]
 }) {
+  const router = useRouter()
   const [query, setQuery] = useState("")
   const [status, setStatus] = useState<"all" | ProductStatus>("carry")
   const [category, setCategory] = useState("all")
   const [adding, setAdding] = useState(false)
+  const [selected, setSelected] = useState<Set<string>>(new Set())
+  const [bulkOpen, setBulkOpen] = useState(false)
+
+  const areaMembership = useMemo(() => {
+    const m = new Map<string, Set<string>>()
+    for (const l of areaLinks) {
+      if (!m.has(l.area_id)) m.set(l.area_id, new Set())
+      m.get(l.area_id)!.add(l.product_id)
+    }
+    return m
+  }, [areaLinks])
+
+  const selectedProducts = useMemo(() => products.filter((p) => selected.has(p.id)), [products, selected])
+
+  function toggle(id: string) {
+    setSelected((prev) => {
+      const next = new Set(prev)
+      if (next.has(id)) next.delete(id)
+      else next.add(id)
+      return next
+    })
+  }
 
   const brands = useMemo(() => [...new Set(products.map((p) => p.brand))].sort(), [products])
   const sizes = useMemo(() => sizeOptionsFrom(products.map((p) => p.container_size)), [products])
@@ -49,6 +78,20 @@ export function ProductsTable({
     const q = query.trim().toLowerCase()
     return !q || `${p.sku} ${p.brand} ${p.name} ${p.vendor}`.toLowerCase().includes(q)
   })
+
+  const allFilteredSelected = filtered.length > 0 && filtered.every((p) => selected.has(p.id))
+  const someFilteredSelected = filtered.some((p) => selected.has(p.id))
+
+  function toggleAllFiltered() {
+    setSelected((prev) => {
+      const next = new Set(prev)
+      for (const p of filtered) {
+        if (allFilteredSelected) next.delete(p.id)
+        else next.add(p.id)
+      }
+      return next
+    })
+  }
 
   return (
     <div className="flex flex-col gap-4">
@@ -88,14 +131,52 @@ export function ProductsTable({
         </Button>
       </div>
 
-      <p className="text-sm text-muted-foreground" aria-live="polite">
-        Showing {filtered.length} of {products.length} products
-      </p>
+      {selected.size > 0 ? (
+        <div
+          role="region"
+          aria-label="Bulk actions"
+          className="sticky top-2 z-10 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-primary/30 bg-primary/5 px-4 py-2"
+        >
+          <p className="text-sm font-medium text-foreground" aria-live="polite">
+            {selected.size} {selected.size === 1 ? "product" : "products"} selected
+            {selectedProducts.length - filtered.filter((p) => selected.has(p.id)).length > 0
+              ? ` (${selectedProducts.length - filtered.filter((p) => selected.has(p.id)).length} hidden by filters)`
+              : ""}
+          </p>
+          <div className="flex gap-2">
+            <Button variant="ghost" size="sm" onClick={() => setSelected(new Set())}>
+              <X className="mr-1.5 h-4 w-4" aria-hidden="true" />
+              Clear
+            </Button>
+            <Button size="sm" onClick={() => setBulkOpen(true)}>
+              <Layers className="mr-1.5 h-4 w-4" aria-hidden="true" />
+              Bulk update
+            </Button>
+          </div>
+        </div>
+      ) : (
+        <p className="text-sm text-muted-foreground" aria-live="polite">
+          Showing {filtered.length} of {products.length} products. Select products to update them in bulk.
+        </p>
+      )}
 
       <div className="overflow-x-auto rounded-lg border border-border bg-card">
         <Table>
           <TableHeader>
             <TableRow>
+              <TableHead className="w-10">
+                <input
+                  type="checkbox"
+                  aria-label={allFilteredSelected ? "Deselect all shown products" : "Select all shown products"}
+                  className="h-4 w-4 accent-primary"
+                  checked={allFilteredSelected}
+                  ref={(el) => {
+                    if (el) el.indeterminate = someFilteredSelected && !allFilteredSelected
+                  }}
+                  onChange={toggleAllFiltered}
+                  disabled={filtered.length === 0}
+                />
+              </TableHead>
               <TableHead>Product</TableHead>
               <TableHead>Category</TableHead>
               <TableHead>Vendor</TableHead>
@@ -110,13 +191,22 @@ export function ProductsTable({
           <TableBody>
             {filtered.length === 0 ? (
               <TableRow>
-                <TableCell colSpan={7} className="py-8 text-center text-muted-foreground">
+                <TableCell colSpan={8} className="py-8 text-center text-muted-foreground">
                   No products match.
                 </TableCell>
               </TableRow>
             ) : (
               filtered.map((p) => (
-                <TableRow key={p.id}>
+                <TableRow key={p.id} data-state={selected.has(p.id) ? "selected" : undefined}>
+                  <TableCell>
+                    <input
+                      type="checkbox"
+                      aria-label={`Select ${p.brand} ${p.name}`}
+                      className="h-4 w-4 accent-primary"
+                      checked={selected.has(p.id)}
+                      onChange={() => toggle(p.id)}
+                    />
+                  </TableCell>
                   <TableCell>
                     <span className="font-medium text-foreground">{p.name}</span>
                     <span className="block text-xs leading-relaxed text-muted-foreground">{p.brand}</span>
@@ -154,6 +244,20 @@ export function ProductsTable({
           </TableBody>
         </Table>
       </div>
+
+      <BulkUpdateDialog
+        open={bulkOpen}
+        onOpenChange={setBulkOpen}
+        products={selectedProducts}
+        locations={locations}
+        areas={areas}
+        areaMembership={areaMembership}
+        onApplied={() => {
+          setBulkOpen(false)
+          setSelected(new Set())
+          router.refresh()
+        }}
+      />
 
       <Dialog open={adding} onOpenChange={setAdding}>
         <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-xl">
