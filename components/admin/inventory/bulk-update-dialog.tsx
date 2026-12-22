@@ -214,15 +214,15 @@ export function BulkUpdateDialog({
                         const value = areaChanges[a.id] ?? "none"
                         return (
                           <li key={a.id} className="flex items-center justify-between gap-3 px-3 py-2">
-                            <div className="flex min-w-0 flex-col">
-                              <span className="truncate text-sm text-foreground">{a.name}</span>
+                            <div className="flex min-w-0 flex-1 flex-col">
+                              <span className="truncate text-sm font-medium text-foreground">{a.name}</span>
                               <span className="text-xs text-muted-foreground">
-                                {inArea === 0 ? "None selected are here" : `${inArea} of ${n} here`}
+                                {inArea === 0 ? "None of the selected are here" : `${inArea} of ${n} here`}
                               </span>
                             </div>
                             <select
                               aria-label={`${a.name} change`}
-                              className={`${SELECT_CLASS} w-36 shrink-0`}
+                              className="h-9 w-36 shrink-0 rounded-md border border-input bg-background px-2 text-sm text-foreground"
                               value={value}
                               onChange={(e) =>
                                 setAreaChanges((prev) => ({ ...prev, [a.id]: e.target.value as AreaChange }))
