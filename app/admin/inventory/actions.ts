@@ -322,10 +322,10 @@ export async function saveProduct(input: unknown): Promise<Result> {
     if (!next) return { ok: false, error: "Too many products share that Item ID. Adjust the product name." }
     sku = next
   }
-  // The bar_products_sync_category trigger fills category_id and category from the subcategory.
+  // The products_sync_category trigger fills category_id and category from the subcategory.
   const fields = { ...rest, sku, subcategory_id: subcategoryId }
 
-  // Mirrors the bar_products_remove_discontinued_from_open_orders trigger, which
+  // Mirrors the products_remove_discontinued_from_open_orders trigger, which
   // deletes these lines silently, so the admin can be told what was removed.
   let removedFromOrders: number[] = []
   if (id && rest.status === "discontinue" && current?.status !== "discontinue") {

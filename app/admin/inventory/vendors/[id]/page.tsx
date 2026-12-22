@@ -101,7 +101,7 @@ export default async function VendorDetailPage({ params }: { params: Promise<{ i
       .order("brand")
       .order("name"),
     supabase
-      .from("bar_product_vendor_history")
+      .from("product_vendor_history")
       .select("started_at, ended_at, products!inner(id, sku, brand, name, container_size, category, status, vendor_id)")
       .eq("vendor_id", id)
       .order("started_at", { ascending: false }),
