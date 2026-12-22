@@ -101,12 +101,6 @@ export function ProductsTable({
               <TableHead>Vendor</TableHead>
               <TableHead className="text-right">Units/case</TableHead>
               <TableHead className="whitespace-nowrap">Order by</TableHead>
-              {locations.map((l) => (
-                <TableHead key={l.id} className="whitespace-nowrap text-right">
-                  Par · {l.name}
-                  {l.is_active ? null : <span className="block text-xs font-normal text-muted-foreground">Inactive</span>}
-                </TableHead>
-              ))}
               <TableHead>Status</TableHead>
               <TableHead>
                 <span className="sr-only">Actions</span>
@@ -116,7 +110,7 @@ export function ProductsTable({
           <TableBody>
             {filtered.length === 0 ? (
               <TableRow>
-                <TableCell colSpan={7 + locations.length} className="py-8 text-center text-muted-foreground">
+                <TableCell colSpan={7} className="py-8 text-center text-muted-foreground">
                   No products match.
                 </TableCell>
               </TableRow>
@@ -142,18 +136,6 @@ export function ProductsTable({
                   <TableCell className="whitespace-nowrap text-sm">
                     {p.units_per_case <= 1 ? ORDER_UNIT_RULE_LABEL.each : ORDER_UNIT_RULE_LABEL[p.order_unit]}
                   </TableCell>
-                  {locations.map((l) => {
-                    const pl = p.bar_product_locations.find((x) => x.location_id === l.id)
-                    return (
-                      <TableCell key={l.id} className="text-right tabular-nums">
-                        {!pl || !pl.is_stocked ? (
-                          <span className="text-xs text-muted-foreground">Not stocked</span>
-                        ) : (
-                          pl.par_level
-                        )}
-                      </TableCell>
-                    )
-                  })}
                   <TableCell>
                     <ProductStatusBadge status={p.status} />
                   </TableCell>
