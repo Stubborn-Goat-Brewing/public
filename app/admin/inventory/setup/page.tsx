@@ -33,7 +33,7 @@ export default async function InventorySetupPage() {
         .order("sort_order")
         .order("name"),
       supabase.from("locations").select("id, name").order("id"),
-      supabase.from("bar_products").select("category_id, subcategory_id"),
+      supabase.from("products").select("category_id, subcategory_id"),
       supabase.from("item_storage_areas").select("area_id"),
     ])
   const [{ data: routines }, { data: staff }, { data: assignments }] = await Promise.all([

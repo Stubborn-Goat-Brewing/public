@@ -54,7 +54,7 @@ export default async function ChecklistRunPage({ params }: { params: Promise<{ r
 
   const [{ data: products }, { data: areas }] = await Promise.all([
     productIds.length
-      ? supabase.from("bar_products").select("id, brand, name, container_size, category").in("id", productIds)
+      ? supabase.from("products").select("id, brand, name, container_size, category").in("id", productIds)
       : Promise.resolve({ data: [] }),
     areaIds.length
       ? supabase.from("storage_areas").select("id, name, sort_order").in("id", areaIds)

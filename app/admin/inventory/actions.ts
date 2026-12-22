@@ -288,7 +288,7 @@ export async function saveProduct(input: unknown): Promise<Result> {
     null
   if (id) {
     const { data } = await supabase
-      .from("bar_products")
+      .from("products")
       .select("sku, vendor_id, subcategory_id, name, status")
       .eq("id", id)
       .maybeSingle()
@@ -315,7 +315,7 @@ export async function saveProduct(input: unknown): Promise<Result> {
   if (idInputsChanged) {
     const base = buildItemId(vendor.code as string, subcategory.code as string, rest.name)
     if (!base) return { ok: false, error: "Enter a product name with letters or numbers." }
-    let query = supabase.from("bar_products").select("sku").like("sku", `${base.slice(0, -1)}%`)
+    let query = supabase.from("products").select("sku").like("sku", `${base.slice(0, -1)}%`)
     if (id) query = query.neq("id", id)
     const { data: existing } = await query
     const next = uniqueItemId(base, new Set((existing ?? []).map((r) => r.sku as string)))
@@ -351,17 +351,17 @@ export async function saveProduct(input: unknown): Promise<Result> {
 
   let productId = id
   if (productId) {
-    const { error } = await supabase.from("bar_products").update(fields).eq("id", productId)
+    const { error } = await supabase.from("products").update(fields).eq("id", productId)
     if (error) return { ok: false, error: productError(error) }
   } else {
     const { data: last } = await supabase
-      .from("bar_products")
+      .from("products")
       .select("sort_order")
       .order("sort_order", { ascending: false })
       .limit(1)
       .maybeSingle()
     const { data, error } = await supabase
-      .from("bar_products")
+      .from("products")
       .insert({ ...fields, sort_order: (last?.sort_order ?? 0) + 10 })
       .select("id")
       .single()
@@ -371,7 +371,7 @@ export async function saveProduct(input: unknown): Promise<Result> {
 
   if (locations.length) {
     const { error } = await supabase
-      .from("bar_product_locations")
+      .from("product_locations")
       .upsert(
         locations.map((l) => ({ ...l, product_id: productId })),
         { onConflict: "product_id,location_id" },

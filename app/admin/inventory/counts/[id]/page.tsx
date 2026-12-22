@@ -6,6 +6,7 @@ import { loadStaffNames } from "@/lib/admin/staff-names"
 import { AdminShell } from "@/components/admin/admin-shell"
 import { CountSheet, type CountLine, type CountSheetCount } from "@/components/admin/inventory/count-sheet"
 import { DeleteRecordButton } from "@/components/admin/inventory/delete-record-button"
+import { ReopenCountButton } from "@/components/admin/inventory/reopen-count-button"
 import { CountV2Page } from "./count-v2-page"
 
 export const metadata = {
@@ -57,12 +58,17 @@ export default async function CountDetailPage({ params }: { params: Promise<{ id
             Build order from this count
           </Link>
         </Button>
+        ) : null
+    const reopenControl =
+      count.status === "submitted" && !linkedOrder && permissions.includes("inventory.manage") ? (
+        <ReopenCountButton countId={count.id} />
       ) : null
     return (
       <AdminShell email={email}>
-        {buildOrderLink || deleteControl ? (
+        {buildOrderLink || reopenControl || deleteControl ? (
           <div className="mb-4 flex flex-wrap items-center justify-end gap-3">
             {buildOrderLink}
+            {reopenControl}
             {deleteControl}
           </div>
         ) : null}

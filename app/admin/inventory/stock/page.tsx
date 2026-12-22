@@ -41,7 +41,7 @@ export default async function StockPage() {
 
   const [products, balances, locations, areas, lastCounts] = await Promise.all([
     supabase
-      .from("bar_products")
+      .from("products")
       .select(
         "id, brand, name, status, item_kind, base_unit, category_id, inventory_categories(name), inventory_subcategories(name), item_units!item_units_product_id_fkey(name, factor)",
       )

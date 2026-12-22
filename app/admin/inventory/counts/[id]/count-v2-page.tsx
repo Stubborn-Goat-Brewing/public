@@ -26,7 +26,7 @@ interface LineRow {
   expected_qty: number | null
   flag: "variance" | "not_counted" | null
   storage_areas: { name: string } | { name: string }[] | null
-  bar_products: {
+  products: {
     base_unit: string
     count_method: string
     count_unit_id: string | null
@@ -57,7 +57,7 @@ export async function CountV2Page({
     supabase
       .from("inventory_count_lines")
       .select(
-        "id, product_id, sku, brand, product_name, area_id, qty_base, entry, method, version, counted_by_email, expected_qty, flag, storage_areas(name), bar_products!inventory_count_lines_product_id_fkey(base_unit, count_method, count_unit_id, barcode, category_id, item_units!item_units_product_id_fkey(id, name, factor, tare_weight, full_weight, weight_unit))",
+        "id, product_id, sku, brand, product_name, area_id, qty_base, entry, method, version, counted_by_email, expected_qty, flag, storage_areas(name), products!inventory_count_lines_product_id_fkey(base_unit, count_method, count_unit_id, barcode, category_id, item_units!item_units_product_id_fkey(id, name, factor, tare_weight, full_weight, weight_unit))",
       )
       .eq("count_id", countId)
       .order("sort_order"),
@@ -73,7 +73,7 @@ export async function CountV2Page({
   }
 
   const sheetLines: CountLineV2[] = ((lines ?? []) as unknown as LineRow[]).map((l) => {
-    const product = l.bar_products
+    const product = l.products
     const units = (product?.item_units ?? []).map((u) => ({
       name: u.name,
       factor: Number(u.factor),

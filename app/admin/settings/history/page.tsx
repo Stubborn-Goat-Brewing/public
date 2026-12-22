@@ -22,7 +22,7 @@ const AREAS: Record<string, { label: string; tables: string[] }> = {
   },
   inventory: {
     label: "Inventory",
-    tables: ["bar_products", "bar_product_locations", "vendors", "vendor_contacts", "vendor_ordering_credentials", "inventory_counts", "inventory_count_lines"],
+    tables: ["products", "bar_products", "product_locations", "bar_product_locations", "vendors", "vendor_contacts", "vendor_ordering_credentials", "inventory_counts", "inventory_count_lines"],
   },
   orders: { label: "Orders", tables: ["purchase_orders", "purchase_order_lines"] },
   settings: { label: "Users & settings", tables: ["admin_users", "admin_user_roles", "locations"] },
@@ -36,7 +36,10 @@ const TABLE_LABELS: Record<string, string> = {
   artist_genres: "Artist genre",
   event_types: "Event type",
   genres: "Genre",
+  products: "Product",
+  // Audit entries recorded before the table was renamed keep the old name.
   bar_products: "Product",
+  product_locations: "Product par level",
   bar_product_locations: "Product par level",
   vendors: "Vendor",
   vendor_contacts: "Vendor contact",

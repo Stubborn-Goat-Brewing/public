@@ -94,11 +94,11 @@ export async function saveCountLineV2(input: unknown): Promise<Result> {
   if (entry) {
     const { data: line, error } = await supabase
       .from("inventory_count_lines")
-      .select("product_id, bar_products!inventory_count_lines_product_id_fkey(base_unit, item_units!item_units_product_id_fkey(name, factor, tare_weight, full_weight, weight_unit))")
+      .select("product_id, products!inventory_count_lines_product_id_fkey(base_unit, item_units!item_units_product_id_fkey(name, factor, tare_weight, full_weight, weight_unit))")
       .eq("id", lineId)
       .maybeSingle()
     if (error || !line) return { ok: false, error: "Count line not found." }
-    const product = (Array.isArray(line.bar_products) ? line.bar_products[0] : line.bar_products) as {
+    const product = (Array.isArray(line.products) ? line.products[0] : line.products) as {
       base_unit: string
       item_units: { name: string; factor: number; tare_weight: number | null; full_weight: number | null; weight_unit: string | null }[]
     } | null
@@ -176,6 +176,18 @@ export async function finalizeCountV2(input: unknown): Promise<Result & { adjust
   if (error) return { ok: false, error: error.message }
   revalidate(parsed.data.countId)
   return { ok: true, adjustments: (data as { adjustments: number } | null)?.adjustments ?? 0 }
+}
+
+export async function reopenCount(countId: unknown): Promise<Result & { adjustmentsRemoved?: number }> {
+  const session = await getAdminSession()
+  if (!session || !hasAny(session.permissions, "inventory.manage")) return UNAUTHORIZED
+  const parsed = uuid.safeParse(countId)
+  if (!parsed.success) return invalid(parsed)
+  const { data, error } = await session.supabase.rpc("reopen_count", { p_count_id: parsed.data })
+  if (error) return { ok: false, error: error.message }
+  revalidate(parsed.data)
+  revalidatePath("/admin/inventory/checklists")
+  return { ok: true, adjustmentsRemoved: (data as { adjustments_removed: number } | null)?.adjustments_removed ?? 0 }
 }
 
 export async function deleteCount(countId: unknown): Promise<Result> {

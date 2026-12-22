@@ -170,7 +170,7 @@ export async function processInvoice(supabase: SupabaseClient, invoiceId: string
   const [{ data: vendorItems }, { data: vendorProducts }, { data: orderLines }] = await Promise.all([
     supabase.from("vendor_products").select("product_id, vendor_item_code").eq("vendor_id", invoice.vendor_id),
     supabase
-      .from("bar_products")
+      .from("products")
       .select("id, brand, name, container_size, units_per_case")
       .eq("vendor_id", invoice.vendor_id),
     invoice.purchase_order_id
@@ -189,7 +189,7 @@ export async function processInvoice(supabase: SupabaseClient, invoiceId: string
   ])
   const missing = [...productIds].filter((id) => !(vendorProducts ?? []).some((p) => p.id === id))
   const { data: extraProducts } = missing.length
-    ? await supabase.from("bar_products").select("id, brand, name, container_size, units_per_case").in("id", missing)
+    ? await supabase.from("products").select("id, brand, name, container_size, units_per_case").in("id", missing)
     : { data: [] }
 
   const catalog: CatalogProduct[] = [...(vendorProducts ?? []), ...(extraProducts ?? [])].map((p) => ({

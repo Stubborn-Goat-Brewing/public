@@ -260,7 +260,7 @@ export async function saveItemSetup(input: unknown): Promise<Result> {
   const v = parsed.data
   const db = session.supabase
 
-  const { data: current } = await db.from("bar_products").select("id, base_unit").eq("id", v.productId).maybeSingle()
+  const { data: current } = await db.from("products").select("id, base_unit").eq("id", v.productId).maybeSingle()
   if (!current) return { ok: false, error: "Item not found." }
 
   if (v.subcategoryId) {
@@ -294,7 +294,7 @@ export async function saveItemSetup(input: unknown): Promise<Result> {
 
   const perishable = v.isPerishable
   const { error } = await db
-    .from("bar_products")
+    .from("products")
     .update({
       category_id: v.categoryId,
       subcategory_id: v.subcategoryId,
@@ -387,7 +387,7 @@ export async function deleteItemUnit(input: unknown): Promise<Result> {
   if (!parsed.success) return invalid(parsed.error)
   const { id, productId } = parsed.data
   const { data: product } = await session.supabase
-    .from("bar_products")
+    .from("products")
     .select("count_unit_id")
     .eq("id", productId)
     .maybeSingle()
