@@ -40,7 +40,7 @@ interface ProductSummary {
 interface HistoryRow {
   started_at: string
   ended_at: string | null
-  bar_products: ProductSummary
+  products: ProductSummary
 }
 
 const dateFormat = new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric", year: "numeric" })
@@ -95,14 +95,14 @@ export default async function VendorDetailPage({ params }: { params: Promise<{ i
 
   const [{ data: current }, { data: history }, { data: vendors }, { data: loginEvents }] = await Promise.all([
     supabase
-      .from("bar_products")
+      .from("products")
       .select("id, sku, brand, name, container_size, category, status, vendor_id")
       .eq("vendor_id", id)
       .order("brand")
       .order("name"),
     supabase
       .from("bar_product_vendor_history")
-      .select("started_at, ended_at, bar_products!inner(id, sku, brand, name, container_size, category, status, vendor_id)")
+      .select("started_at, ended_at, products!inner(id, sku, brand, name, container_size, category, status, vendor_id)")
       .eq("vendor_id", id)
       .order("started_at", { ascending: false }),
     supabase.from("vendors").select("id, name"),
@@ -117,13 +117,13 @@ export default async function VendorDetailPage({ params }: { params: Promise<{ i
   const vendorName = new Map((vendors ?? []).map((v) => [v.id as string, v.name as string]))
   const historyRows = (history ?? []) as unknown as HistoryRow[]
   const sourcedSince = new Map<string, string>()
-  for (const h of historyRows) if (!h.ended_at) sourcedSince.set(h.bar_products.id, h.started_at)
+  for (const h of historyRows) if (!h.ended_at) sourcedSince.set(h.products.id, h.started_at)
 
   // Products sourced here before but now bought elsewhere; latest stint per product.
   const past = new Map<string, HistoryRow>()
   for (const h of historyRows) {
-    if (!h.ended_at || h.bar_products.vendor_id === id || past.has(h.bar_products.id)) continue
-    past.set(h.bar_products.id, h)
+    if (!h.ended_at || h.products.vendor_id === id || past.has(h.products.id)) continue
+    past.set(h.products.id, h)
   }
 
   const v = normalizeVendor(vendor)
@@ -279,9 +279,9 @@ export default async function VendorDetailPage({ params }: { params: Promise<{ i
           <ProductTable
             empty="No products have moved to another vendor yet."
             rows={[...past.values()].map((h) => ({
-              product: h.bar_products,
+              product: h.products,
               detail: `${formatDate(h.started_at)} – ${formatDate(h.ended_at!)}`,
-              extra: vendorName.get(h.bar_products.vendor_id),
+              extra: vendorName.get(h.products.vendor_id),
             }))}
             detailLabel="Sourced here"
             extraLabel="Now from"

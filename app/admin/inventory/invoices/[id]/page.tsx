@@ -110,7 +110,7 @@ export default async function InvoicePage({ params }: { params: Promise<{ id: st
         .order("line_no"),
       supabase.from("vendor_products").select("product_id, vendor_item_code").eq("vendor_id", invoice.vendor_id),
       supabase
-        .from("bar_products")
+        .from("products")
         .select("id, brand, name, container_size, units_per_case, order_unit, vendor_id, status")
         .order("brand")
         .order("name"),

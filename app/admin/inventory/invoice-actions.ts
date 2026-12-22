@@ -379,7 +379,7 @@ export async function quickAddInvoiceProduct(
   let containerSize = v.container_size.trim().replace(/\s+/g, " ")
   if (containerSize) {
     const { data: sizeMatch } = await supabase
-      .from("bar_products")
+      .from("products")
       .select("container_size")
       .ilike("container_size", containerSize.replace(/[%_\\]/g, "\\$&"))
       .limit(1)

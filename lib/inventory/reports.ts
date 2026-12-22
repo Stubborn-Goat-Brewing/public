@@ -82,7 +82,7 @@ function check<T>(res: { data: T | null; error: { message: string } | null }): T
 async function loadProducts(supabase: SupabaseClient) {
   const rows = check(
     await supabase
-      .from("bar_products")
+      .from("products")
       .select(
         "id, brand, name, status, item_kind, base_unit, count_unit_id, expiry_warning_days, inventory_categories(name), item_units!item_units_product_id_fkey(id, name, factor)",
       )

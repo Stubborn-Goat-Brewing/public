@@ -50,7 +50,7 @@ export default async function OrderDetailPage({ params }: { params: Promise<{ id
       .order("sort_order"),
     order.status === "open"
       ? supabase
-          .from("bar_products")
+          .from("products")
           .select("id, sku, brand, name, container_size, vendor")
           .eq("status", "carry")
           .order("vendor")

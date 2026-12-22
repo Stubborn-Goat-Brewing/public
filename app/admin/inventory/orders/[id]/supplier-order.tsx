@@ -79,7 +79,7 @@ export async function SupplierOrder({ id, supabase }: { id: string; supabase: Ad
         .order("sort_order"),
       order.status === "open" || order.status === "ordered"
         ? supabase
-            .from("bar_products")
+            .from("products")
             .select(`${PRODUCT_SELECT}, bar_product_locations!inner(location_id, is_stocked)`)
             .eq("status", "carry")
             .eq("bar_product_locations.location_id", order.location_id)
@@ -99,7 +99,7 @@ export async function SupplierOrder({ id, supabase }: { id: string; supabase: Ad
     ]),
   ].filter((pid) => !products.has(pid))
   if (lineProductIds.length > 0) {
-    const { data: extra } = await supabase.from("bar_products").select(PRODUCT_SELECT).in("id", lineProductIds)
+    const { data: extra } = await supabase.from("products").select(PRODUCT_SELECT).in("id", lineProductIds)
     for (const p of (extra ?? []) as ProductRow[]) products.set(p.id, toProduct(p))
   }
   const addable = new Set(((stocked ?? []) as ProductRow[]).map((p) => p.id))

@@ -16,7 +16,7 @@ export default async function VendorsPage() {
 
   const [{ data: vendors, error }, { data: products }] = await Promise.all([
     supabase.from("vendors").select(VENDOR_SELECT).order("name"),
-    supabase.from("bar_products").select("vendor_id"),
+    supabase.from("products").select("vendor_id"),
   ])
 
   const counts = new Map<string, number>()

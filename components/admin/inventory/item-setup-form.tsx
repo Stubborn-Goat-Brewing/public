@@ -43,7 +43,7 @@ export type ItemSetupFieldValues = Omit<ItemSetupValues, "productId">
 
 export type UnitOption = { id: string; name: string; is_count_unit: boolean }
 
-/** Starting values for a new item, matching the bar_products column defaults. */
+/** Starting values for a new item, matching the products column defaults. */
 export const NEW_ITEM_SETUP: ItemSetupFieldValues = {
   categoryId: null,
   subcategoryId: null,

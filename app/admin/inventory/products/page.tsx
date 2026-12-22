@@ -22,7 +22,7 @@ export default async function ProductsPage() {
     { data: setupSubs },
   ] = await Promise.all([
     supabase
-      .from("bar_products")
+      .from("products")
       .select(
         "id, sku, brand, name, container_size, units_per_case, order_unit, vendor, vendor_id, category, category_id, subcategory_id, status, notes, bar_product_locations(location_id, is_stocked, par_level)",
       )

@@ -84,18 +84,18 @@ begin
    where not exists (select 1 from public.vendors v where v.code = codes.c) limit 1
   returning id into v_vendor;
 
-  insert into public.bar_products (sku, brand, name, container_size, units_per_case, vendor, category, vendor_id)
+  insert into public.products (sku, brand, name, container_size, units_per_case, vendor, category, vendor_id)
   values ('ZZ-SCN-A', 'Scenario', 'Two-area lager', '12 oz', 24, 'Scenario Supplier', 'Beer', v_vendor) returning id into p_a;
-  insert into public.bar_products (sku, brand, name, container_size, units_per_case, vendor, category, vendor_id)
+  insert into public.products (sku, brand, name, container_size, units_per_case, vendor, category, vendor_id)
   values ('ZZ-SCN-B', 'Scenario', 'Skipped-line cider', '12 oz', 24, 'Scenario Supplier', 'Beer', v_vendor) returning id into p_b;
-  insert into public.bar_products (sku, brand, name, container_size, units_per_case, vendor, category, vendor_id)
+  insert into public.products (sku, brand, name, container_size, units_per_case, vendor, category, vendor_id)
   values ('ZZ-SCN-C', 'Scenario', 'Uncounted tonic', '10 oz', 24, 'Scenario Supplier', 'Mixer', v_vendor) returning id into p_c;
-  insert into public.bar_products (sku, brand, name, container_size, units_per_case, vendor, category, vendor_id, item_kind)
+  insert into public.products (sku, brand, name, container_size, units_per_case, vendor, category, vendor_id, item_kind)
   values ('ZZ-SCN-R', 'Scenario', 'Pint glass', '16 oz', 24, 'Scenario Supplier', 'Other', v_vendor, 'reusable') returning id into p_r;
 
-  insert into public.bar_products (sku, brand, name, container_size, units_per_case, vendor, category, vendor_id)
+  insert into public.products (sku, brand, name, container_size, units_per_case, vendor, category, vendor_id)
   values ('ZZ-SCN-D', 'Scenario', 'Reorder seltzer', '12 oz', 24, 'Scenario Supplier', 'Beer', v_vendor) returning id into p_d;
-  insert into public.bar_products (sku, brand, name, container_size, units_per_case, vendor, category, vendor_id)
+  insert into public.products (sku, brand, name, container_size, units_per_case, vendor, category, vendor_id)
   values ('ZZ-SCN-Q', 'Scenario', 'Quarantine ale', '12 oz', 24, 'Scenario Supplier', 'Beer', v_vendor) returning id into p_q;
 
   insert into public.bar_product_locations (product_id, location_id, is_stocked, par_level)
