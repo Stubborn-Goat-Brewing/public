@@ -373,7 +373,8 @@ export async function saveProduct(input: unknown): Promise<Result> {
     const { error } = await supabase
       .from("product_locations")
       .upsert(
-        locations.map((l) => ({ ...l, product_id: productId })),
+        // New products start with every location at the chosen status; edits keep each location's own status.
+        locations.map((l) => ({ ...l, product_id: productId, ...(id ? {} : { status: rest.status }) })),
         { onConflict: "product_id,location_id" },
       )
     if (error) return { ok: false, error: error.message }
@@ -541,6 +542,53 @@ export async function deleteVendor(id: unknown): Promise<Result> {
   }
   revalidateInventory()
   return { ok: true }
+}
+
+// --- Bulk product update ----------------------------------------------------
+
+const bulkUpdateSchema = z
+  .object({
+    productIds: z.array(uuid).min(1, "Select at least one product.").max(2000, "Select 2,000 products or fewer."),
+    addAreaIds: z.array(uuid).max(200),
+    removeAreaIds: z.array(uuid).max(200),
+    locations: z
+      .array(
+        z.object({
+          location_id: z.number().int().positive(),
+          par_level: z.number().int().min(0, "Par can't be negative.").max(100000).nullable(),
+          is_stocked: z.boolean().nullable(),
+          status: z.enum(PRODUCT_STATUSES).nullable(),
+        }),
+      )
+      .max(50),
+  })
+  .strict()
+  .refine((v) => !v.addAreaIds.some((id) => v.removeAreaIds.includes(id)), {
+    message: "A storage area can't be both added and removed.",
+  })
+  .refine(
+    (v) =>
+      v.addAreaIds.length > 0 ||
+      v.removeAreaIds.length > 0 ||
+      v.locations.some((l) => l.par_level !== null || l.is_stocked !== null || l.status !== null),
+    { message: "Choose at least one change." },
+  )
+
+export async function bulkUpdateProducts(input: unknown): Promise<Result & { count?: number }> {
+  const parsed = bulkUpdateSchema.safeParse(input)
+  if (!parsed.success) return invalid(parsed)
+  const session = await getAdminSession()
+  if (!session) return UNAUTHORIZED
+  const { productIds, addAreaIds, removeAreaIds, locations } = parsed.data
+  const { data, error } = await session.supabase.rpc("bulk_update_products", {
+    p_product_ids: productIds,
+    p_add_area_ids: addAreaIds,
+    p_remove_area_ids: removeAreaIds,
+    p_locations: locations,
+  })
+  if (error) return { ok: false, error: error.message }
+  revalidateInventory()
+  return { ok: true, count: typeof data === "number" ? data : productIds.length }
 }
 
 function vendorError(error: { code?: string; message: string }): string {

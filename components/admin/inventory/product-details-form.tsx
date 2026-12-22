@@ -43,7 +43,7 @@ export interface ProductRow {
   subcategory_id: number | null
   status: ProductStatus
   notes: string | null
-  product_locations: { location_id: number; is_stocked: boolean; par_level: number }[]
+  product_locations: { location_id: number; is_stocked: boolean; par_level: number; status?: ProductStatus }[]
 }
 
 export type VendorOption = { id: string; name: string; code: string; is_active: boolean }
