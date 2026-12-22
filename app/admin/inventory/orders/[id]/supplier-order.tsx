@@ -9,7 +9,9 @@ import {
 } from "@/components/admin/inventory/supplier-order-view"
 import { OrderInvoices } from "@/components/admin/inventory/order-invoices"
 import { loadOrderInvoices } from "@/lib/inventory/order-invoices"
-import type { OrderStatus } from "@/lib/inventory/format"
+import { formatDateTime, type OrderStatus } from "@/lib/inventory/format"
+import { normalizeVendor, VENDOR_SELECT } from "@/lib/inventory/vendors"
+import type { OrderVendorInfo } from "@/components/admin/inventory/vendor-ordering-dialog"
 
 const PRODUCT_SELECT = "id, brand, name, container_size, base_unit, is_perishable, item_units(id, name, factor, is_purchase_unit)"
 
@@ -162,7 +164,24 @@ export async function SupplierOrder({ id, supabase }: { id: string; supabase: Ad
 
   const vendor = (Array.isArray(order.vendors) ? order.vendors[0] : order.vendors) as { name: string } | null
   const location = (Array.isArray(order.locations) ? order.locations[0] : order.locations) as { name: string } | null
-  const { invoices, attachable } = await loadOrderInvoices(supabase, id, order.vendor_id ? [order.vendor_id] : [])
+  const [{ invoices, attachable }, { data: vendorRow }] = await Promise.all([
+    loadOrderInvoices(supabase, id, order.vendor_id ? [order.vendor_id] : []),
+    order.vendor_id
+      ? supabase.from("vendors").select(VENDOR_SELECT).eq("id", order.vendor_id).maybeSingle()
+      : Promise.resolve({ data: null }),
+  ])
+  const orderVendor = vendorRow ? normalizeVendor(vendorRow) : null
+  const credentialBy = orderVendor?.credential?.updated_by
+    ? (await loadStaffNames(supabase, [orderVendor.credential.updated_by]))(orderVendor.credential.updated_by)
+    : null
+  const vendorInfo: OrderVendorInfo | null = orderVendor
+    ? {
+        ...orderVendor,
+        credentialLabel: orderVendor.credential
+          ? `Updated ${formatDateTime(orderVendor.credential.updated_at)}${credentialBy ? ` by ${credentialBy}` : ""}.`
+          : null,
+      }
+    : null
 
   return (
     <>
@@ -188,6 +207,7 @@ export async function SupplierOrder({ id, supabase }: { id: string; supabase: Ad
         products={[...products.values()].filter((p) => addable.has(p.id)).sort((a, b) => a.label.localeCompare(b.label))}
         areas={(areaRows ?? []) as { id: string; name: string }[]}
         receipts={receipts}
+        vendorInfo={vendorInfo}
       />
       {order.status !== "open" && order.status !== "canceled" ? (
         <OrderInvoices
