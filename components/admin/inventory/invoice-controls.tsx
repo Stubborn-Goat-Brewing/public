@@ -87,6 +87,14 @@ export interface InvoicePayment {
   by: string | null
 }
 
+export interface PaymentHistoryEntry {
+  key: string
+  at: string
+  action: "Recorded" | "Edited" | "Deleted"
+  actor: string
+  summary: string
+}
+
 type Result = { ok: boolean; error?: string }
 
 function parseMoney(value: string): number | null | "invalid" {
@@ -103,6 +111,7 @@ export function InvoiceControls({
   flags,
   payments,
   canPay,
+  paymentHistory,
 }: {
   invoice: ControlsInvoice
   linkedOrders: OrderRef[]
@@ -110,6 +119,7 @@ export function InvoiceControls({
   flags: InvoiceFlag[]
   payments: InvoicePayment[]
   canPay: boolean
+  paymentHistory: PaymentHistoryEntry[]
 }) {
   const router = useRouter()
   const [pending, startTransition] = useTransition()
@@ -262,7 +272,14 @@ export function InvoiceControls({
 
       <ExtrasSection key={`${invoice.due_date}-${invoice.freight}-${invoice.credits}`} invoice={invoice} locked={locked} pending={pending} run={run} />
 
-      <PaymentsSection invoice={invoice} payments={payments} canPay={canPay} pending={pending} run={run} />
+      <PaymentsSection
+        invoice={invoice}
+        payments={payments}
+        canPay={canPay}
+        history={paymentHistory}
+        pending={pending}
+        run={run}
+      />
     </div>
   )
 }
@@ -411,12 +428,14 @@ function PaymentsSection({
   invoice,
   payments,
   canPay,
+  history,
   pending,
   run,
 }: {
   invoice: ControlsInvoice
   payments: InvoicePayment[]
   canPay: boolean
+  history: PaymentHistoryEntry[]
   pending: boolean
   run: Run
 }) {
@@ -504,6 +523,25 @@ function PaymentsSection({
             <PaymentDialog invoiceId={invoice.id} balance={balance} pending={pending} run={run} />
           )}
         </div>
+      ) : null}
+      {history.length ? (
+        <details className="group border-t border-border pt-3 text-sm">
+          <summary className="cursor-pointer select-none text-muted-foreground hover:text-foreground">
+            Payment history ({history.length})
+          </summary>
+          <ol className="mt-2 flex flex-col gap-2">
+            {history.map((h) => (
+              <li key={h.key} className="flex flex-col gap-0.5 leading-relaxed sm:flex-row sm:gap-2">
+                <span className="shrink-0 tabular-nums text-muted-foreground">{h.at}</span>
+                <span className="text-foreground">
+                  <span className={cn("font-medium", h.action === "Deleted" && "text-destructive")}>{h.action}</span>{" "}
+                  {h.summary}
+                  <span className="text-muted-foreground"> · {h.actor}</span>
+                </span>
+              </li>
+            ))}
+          </ol>
+        </details>
       ) : null}
     </section>
   )

@@ -11,12 +11,69 @@ import {
   type InvoiceFlag,
   type InvoicePayment,
   type OrderRef,
+  type PaymentHistoryEntry,
 } from "@/components/admin/inventory/invoice-controls"
-import { InvoiceFiles, type InvoiceFileRow } from "@/components/admin/inventory/invoice-files"
 import { hasAny } from "@/lib/admin/permissions"
-import { CONTAINER_SIZES, formatDateTime } from "@/lib/inventory/format"
+import { CONTAINER_SIZES, formatCountDate, formatDateTime } from "@/lib/inventory/format"
 import type { QuickAddCatalog } from "@/components/admin/inventory/quick-add-product-dialog"
-import { num, type InvoiceLine, type InvoiceStatus, type PaymentStatus } from "@/lib/inventory/invoices"
+import {
+  PAYMENT_METHOD_LABEL,
+  formatMoney,
+  num,
+  type InvoiceLine,
+  type InvoiceStatus,
+  type PaymentMethod,
+  type PaymentStatus,
+} from "@/lib/inventory/invoices"
+
+type PaymentValues = {
+  amount?: number | string | null
+  paid_on?: string | null
+  method?: string | null
+  reference?: string | null
+  notes?: string | null
+}
+
+type PaymentAuditRow = {
+  occurred_at: string
+  action: string
+  actor: string
+  record_id: string
+  old_values: PaymentValues | null
+  new_values: PaymentValues | null
+}
+
+function methodLabel(method: string | null | undefined) {
+  return (method && PAYMENT_METHOD_LABEL[method as PaymentMethod]) || method || "unknown method"
+}
+
+function paymentLabel(v: PaymentValues | null) {
+  if (!v) return "payment"
+  const parts = [formatMoney(Number(v.amount ?? 0)), methodLabel(v.method).toLowerCase(), "payment"]
+  return `${parts.join(" ")}${v.paid_on ? ` dated ${formatCountDate(v.paid_on)}` : ""}`
+}
+
+function describePaymentChange(row: PaymentAuditRow): PaymentHistoryEntry {
+  const base = { at: formatDateTime(row.occurred_at), actor: row.actor, key: `${row.record_id}-${row.occurred_at}-${row.action}` }
+  if (row.action === "insert") return { ...base, action: "Recorded", summary: paymentLabel(row.new_values) }
+  if (row.action === "delete") return { ...base, action: "Deleted", summary: paymentLabel(row.old_values) }
+  const before = row.old_values ?? {}
+  const after = row.new_values ?? {}
+  const changes: string[] = []
+  if (Number(before.amount ?? 0) !== Number(after.amount ?? 0))
+    changes.push(`amount ${formatMoney(Number(before.amount ?? 0))} to ${formatMoney(Number(after.amount ?? 0))}`)
+  if (before.paid_on !== after.paid_on && before.paid_on && after.paid_on)
+    changes.push(`date ${formatCountDate(before.paid_on)} to ${formatCountDate(after.paid_on)}`)
+  if (before.method !== after.method) changes.push(`method ${methodLabel(before.method)} to ${methodLabel(after.method)}`)
+  if ((before.reference ?? "") !== (after.reference ?? ""))
+    changes.push(`reference ${before.reference || "(none)"} to ${after.reference || "(none)"}`)
+  if ((before.notes ?? "") !== (after.notes ?? "")) changes.push("notes")
+  return {
+    ...base,
+    action: "Edited",
+    summary: `${paymentLabel(before)}${changes.length ? `: changed ${changes.join(", ")}` : ""}`,
+  }
+}
 
 export const metadata = {
   title: "Invoice | Admin",
@@ -39,7 +96,7 @@ export default async function InvoicePage({ params }: { params: Promise<{ id: st
     .maybeSingle()
   if (!invoice) notFound()
 
-  const [{ data: links }, { data: flags }, { data: payments }, { data: candidates }, { data: fileRows }] = await Promise.all([
+  const [{ data: links }, { data: flags }, { data: payments }, { data: candidates }, { data: historyRows }] = await Promise.all([
     supabase
       .from("invoice_purchase_orders")
       .select("purchase_order_id, purchase_orders(order_number, status)")
@@ -62,26 +119,9 @@ export default async function InvoicePage({ params }: { params: Promise<{ id: st
       .neq("status", "canceled")
       .order("order_number", { ascending: false })
       .limit(30),
-    supabase
-      .from("invoice_files")
-      .select("id, path, name, size, mime")
-      .eq("invoice_id", id)
-      .order("page_order")
-      .order("created_at"),
+    supabase.rpc("invoice_payment_history", { p_invoice_id: id }),
   ])
-  const filePaths = (fileRows ?? []).map((f) => f.path as string)
-  const { data: signedFiles } = filePaths.length
-    ? await supabase.storage.from("invoices").createSignedUrls(filePaths, 60 * 60)
-    : { data: [] as { path: string | null; signedUrl: string }[] }
-  const urlByPath = new Map((signedFiles ?? []).map((s) => [s.path, s.signedUrl]))
-  const files: InvoiceFileRow[] = (fileRows ?? []).map((f) => ({
-    id: f.id,
-    name: f.name,
-    size: f.size,
-    mime: f.mime,
-    url: urlByPath.get(f.path) ?? null,
-    isOriginal: f.path === invoice.file_path,
-  }))
+  const paymentHistory: PaymentHistoryEntry[] = ((historyRows ?? []) as PaymentAuditRow[]).map(describePaymentChange)
   const linkedOrders: OrderRef[] = (links ?? []).map((l) => {
     const po = (Array.isArray(l.purchase_orders) ? l.purchase_orders[0] : l.purchase_orders) as {
       order_number: number
@@ -189,12 +229,6 @@ export default async function InvoicePage({ params }: { params: Promise<{ id: st
   ])
 
   const controls = (
-    <>
-    <InvoiceFiles
-      invoiceId={invoice.id}
-      files={files}
-      editable={invoice.status !== "approved" && !invoice.voided_at}
-    />
     <InvoiceControls
       invoice={{
         id: invoice.id,
@@ -231,8 +265,8 @@ export default async function InvoicePage({ params }: { params: Promise<{ id: st
         by: p.created_by_email ? (nameOf(p.created_by_email) ?? null) : null,
       }))}
       canPay={hasAny(permissions, "invoices.pay")}
+      paymentHistory={paymentHistory}
     />
-    </>
   )
 
   const reviewInvoice: ReviewInvoice = {
