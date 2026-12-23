@@ -157,6 +157,41 @@ export function formatBase(qtyBase: number, item: ItemContext): string {
   return (qtyBase < 0 ? "−" : "") + parts.join(" + ")
 }
 
+function pluralUnit(name: string, qty: number): string {
+  if (qty === 1 || ["each", "mL", "L", "fl oz", "gal", "g", "kg", "oz", "lb"].includes(name)) return name
+  return /(s|x|ch|sh)$/i.test(name) ? `${name}es` : `${name}s`
+}
+
+/**
+ * Writes a base-unit amount the way staff count it: "12 bottles (1 case)",
+ * "13 bottles (1 case + 1 bottle)", "24 each (1 case)". Falls back to the base unit.
+ */
+export function formatCount(qtyBase: number, item: ItemContext): string {
+  const caseUnit = item.units
+    .filter((u) => u.name.toLowerCase() === "case" && u.factor > 1)
+    .sort((a, b) => a.factor - b.factor)[0]
+  const single =
+    displayUnitOf(item) ??
+    item.units
+      .filter((u) => u.factor >= 1 && u.name.toLowerCase() !== "case" && (!caseUnit || u.factor < caseUnit.factor))
+      .sort((a, b) => a.factor - b.factor)[0] ??
+    null
+  const itemName = single?.name ?? UNIT_CATALOG[item.baseUnit].label
+  const itemFactor = single?.factor ?? 1
+  const sign = qtyBase < 0 ? "−" : ""
+  const abs = Math.abs(qtyBase)
+  const items = Math.round((abs / itemFactor) * 100) / 100
+  let text = `${sign}${formatNumber(items)} ${pluralUnit(itemName, items)}`
+  if (caseUnit && caseUnit.factor > itemFactor) {
+    const cases = Math.floor(abs / caseUnit.factor + 1e-6)
+    if (cases >= 1) {
+      const rest = Math.round(((abs - cases * caseUnit.factor) / itemFactor) * 100) / 100
+      text += ` (${cases} ${pluralUnit(caseUnit.name, cases)}${rest > 0 ? ` + ${formatNumber(rest)} ${pluralUnit(itemName, rest)}` : ""})`
+    }
+  }
+  return text
+}
+
 export function formatNumber(n: number): string {
   return new Intl.NumberFormat("en-US", { maximumFractionDigits: 2 }).format(n)
 }

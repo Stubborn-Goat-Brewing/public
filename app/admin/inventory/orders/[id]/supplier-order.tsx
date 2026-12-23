@@ -13,7 +13,7 @@ import { formatDateTime, type OrderStatus } from "@/lib/inventory/format"
 import { normalizeVendor, VENDOR_SELECT } from "@/lib/inventory/vendors"
 import type { OrderVendorInfo } from "@/components/admin/inventory/vendor-ordering-dialog"
 
-const PRODUCT_SELECT = "id, brand, name, container_size, base_unit, is_perishable, item_units(id, name, factor, is_purchase_unit)"
+const PRODUCT_SELECT = "id, brand, name, container_size, base_unit, is_perishable, item_units!item_units_product_id_fkey(id, name, factor, is_purchase_unit)"
 
 type ProductRow = {
   id: string
