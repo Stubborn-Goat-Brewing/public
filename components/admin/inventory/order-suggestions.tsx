@@ -39,9 +39,12 @@ export interface SuggestionRow {
   /** Single-container unit (bottle, can, each) used for readable quantities. */
   each_unit_name: string
   each_factor: number
+  category_id: number | null
+  subcategory_id: number | null
 }
 
 const NO_VENDOR = "none"
+const ALL = "all"
 
 function inUnits(base: number | null, factor: number) {
   if (base == null) return "—"
@@ -79,12 +82,26 @@ export function OrderSuggestions({
   locations,
   locationId,
   vendors,
+  categories,
+  subcategories,
 }: {
   rows: SuggestionRow[]
   locations: { id: number; name: string }[]
   locationId: number
   vendors: { id: string; name: string }[]
+  categories: { id: number; name: string }[]
+  subcategories: { id: number; name: string; category_id: number }[]
 }) {
+  const [categoryFilter, setCategoryFilter] = useState(ALL)
+  const [subcategoryFilter, setSubcategoryFilter] = useState(ALL)
+  const [search, setSearch] = useState("")
+  const usedCategoryIds = useMemo(() => new Set(rows.map((r) => r.category_id)), [rows])
+  const usedSubcategoryIds = useMemo(() => new Set(rows.map((r) => r.subcategory_id)), [rows])
+  const categoryOptions = categories.filter((c) => usedCategoryIds.has(c.id))
+  const subcategoryOptions = subcategories.filter(
+    (s) => usedSubcategoryIds.has(s.id) && (categoryFilter === ALL || String(s.category_id) === categoryFilter),
+  )
+  const filtersActive = categoryFilter !== ALL || subcategoryFilter !== ALL || search.trim() !== ""
   const router = useRouter()
   const pathname = usePathname()
   const [isPending, startTransition] = useTransition()
@@ -102,7 +119,16 @@ export function OrderSuggestions({
   const [vendorPick, setVendorPick] = useState<Record<string, string>>({})
 
   const groups = useMemo(() => {
-    const visible = rows.filter((r) => showAll || r.suggested_units > 0 || r.draft_po_id)
+    const term = search.trim().toLowerCase()
+    const visible = rows.filter(
+      (r) =>
+        (showAll || r.suggested_units > 0 || r.draft_po_id) &&
+        (categoryFilter === ALL || String(r.category_id) === categoryFilter) &&
+        (subcategoryFilter === ALL || String(r.subcategory_id) === subcategoryFilter) &&
+        (!term ||
+          r.product_label.toLowerCase().includes(term) ||
+          (r.vendor_item_code ?? "").toLowerCase().includes(term)),
+    )
     const map = new Map<string, { name: string; rows: SuggestionRow[] }>()
     for (const r of visible) {
       const key = r.vendor_id ?? NO_VENDOR
@@ -112,7 +138,7 @@ export function OrderSuggestions({
     return [...map].sort(([a, ga], [b, gb]) =>
       a === NO_VENDOR ? 1 : b === NO_VENDOR ? -1 : ga.name.localeCompare(gb.name),
     )
-  }, [rows, showAll])
+  }, [rows, showAll, categoryFilter, subcategoryFilter, search])
 
   const units = (r: SuggestionRow) => {
     const n = Number(qty[r.product_id])
@@ -175,6 +201,75 @@ export function OrderSuggestions({
         </div>
       </div>
 
+      <div role="search" aria-label="Filter items" className="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-end">
+        <div className="flex flex-col gap-1.5">
+          <Label htmlFor="suggestions-category" className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+            Category
+          </Label>
+          <Select
+            value={categoryFilter}
+            onValueChange={(v) => {
+              setCategoryFilter(v)
+              setSubcategoryFilter(ALL)
+            }}
+          >
+            <SelectTrigger id="suggestions-category" className="w-full sm:w-64">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value={ALL}>All categories</SelectItem>
+              {categoryOptions.map((c) => (
+                <SelectItem key={c.id} value={String(c.id)}>
+                  {c.name}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        </div>
+        <div className="flex flex-col gap-1.5">
+          <Label htmlFor="suggestions-subcategory" className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+            Subcategory
+          </Label>
+          <Select value={subcategoryFilter} onValueChange={setSubcategoryFilter}>
+            <SelectTrigger id="suggestions-subcategory" className="w-full sm:w-52">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value={ALL}>All subcategories</SelectItem>
+              {subcategoryOptions.map((s) => (
+                <SelectItem key={s.id} value={String(s.id)}>
+                  {s.name}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        </div>
+        <div className="flex flex-1 flex-col gap-1.5 sm:min-w-56">
+          <Label htmlFor="suggestions-search" className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+            Search
+          </Label>
+          <Input
+            id="suggestions-search"
+            type="search"
+            placeholder="Item name or supplier code"
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+          />
+        </div>
+        {filtersActive ? (
+          <Button
+            variant="ghost"
+            onClick={() => {
+              setCategoryFilter(ALL)
+              setSubcategoryFilter(ALL)
+              setSearch("")
+            }}
+          >
+            Clear filters
+          </Button>
+        ) : null}
+      </div>
+
       {created.length > 0 ? (
         <div role="status" className="flex flex-wrap items-center gap-2 rounded-md border border-primary/40 bg-primary/10 p-3 text-sm text-foreground">
           <span>Saved to draft:</span>
@@ -188,7 +283,11 @@ export function OrderSuggestions({
 
       {groups.length === 0 ? (
         <p className="rounded-lg border border-border bg-card p-8 text-center text-sm text-muted-foreground">
-          Everything is at or above target, counting stock on the way.
+          {filtersActive
+            ? showAll
+              ? "No items match these filters."
+              : "Nothing in these filters needs ordering. Turn on \u201cShow items that don\u2019t need ordering\u201d to add items by hand."
+            : "Everything is at or above target, counting stock on the way."}
         </p>
       ) : (
         groups.map(([key, group]) => {

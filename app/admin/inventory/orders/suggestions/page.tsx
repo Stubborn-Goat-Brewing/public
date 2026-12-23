@@ -57,9 +57,22 @@ export default async function OrderSuggestionsPage({ searchParams }: { searchPar
 
   const rawRows = (data ?? []) as Record<string, unknown>[]
   const productIds = [...new Set(rawRows.map((r) => String(r.product_id)))]
-  const { data: itemUnits } = productIds.length
-    ? await supabase.from("item_units").select("product_id, name, factor").in("product_id", productIds)
-    : { data: [] }
+  const [{ data: itemUnits }, { data: productCats }, { data: categories }, { data: subcategories }] = await Promise.all([
+    productIds.length
+      ? supabase.from("item_units").select("product_id, name, factor").in("product_id", productIds)
+      : Promise.resolve({ data: [] }),
+    productIds.length
+      ? supabase.from("products").select("id, category_id, subcategory_id").in("id", productIds)
+      : Promise.resolve({ data: [] }),
+    supabase.from("inventory_categories").select("id, name").eq("is_active", true).order("name"),
+    supabase.from("inventory_subcategories").select("id, name, category_id").eq("is_active", true).order("name"),
+  ])
+  const catByProduct = new Map(
+    ((productCats ?? []) as { id: string; category_id: number | null; subcategory_id: number | null }[]).map((p) => [
+      p.id,
+      p,
+    ]),
+  )
   const unitsByProduct = new Map<string, { name: string; factor: number }[]>()
   for (const u of (itemUnits ?? []) as { product_id: string; name: string; factor: number | string }[]) {
     const list = unitsByProduct.get(u.product_id) ?? []
@@ -74,6 +87,9 @@ export default async function OrderSuggestionsPage({ searchParams }: { searchPar
       const each = eachUnit(String(r.base_unit ?? ""), unitsByProduct.get(String(r.product_id)) ?? [])
       row.each_unit_name = each.name
       row.each_factor = each.factor
+      const cat = catByProduct.get(String(r.product_id))
+      row.category_id = cat?.category_id ?? null
+      row.subcategory_id = cat?.subcategory_id ?? null
       return row as unknown as SuggestionRow
     })
     .sort((a, b) => a.product_label.localeCompare(b.product_label))
@@ -102,6 +118,8 @@ export default async function OrderSuggestionsPage({ searchParams }: { searchPar
           locations={locationList}
           locationId={locationId}
           vendors={(vendors ?? []) as { id: string; name: string }[]}
+          categories={(categories ?? []) as { id: number; name: string }[]}
+          subcategories={(subcategories ?? []) as { id: number; name: string; category_id: number }[]}
         />
       )}
     </AdminShell>
