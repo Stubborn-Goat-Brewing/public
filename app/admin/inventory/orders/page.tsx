@@ -7,6 +7,8 @@ import { OrdersFilters } from "@/components/admin/inventory/orders-filters"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
 import { Button } from "@/components/ui/button"
 import { formatCountDate, formatDateTime, type OrderStatus } from "@/lib/inventory/format"
+import { OrderImportUploadDialog } from "@/components/admin/inventory/order-import-upload-dialog"
+import { ORDER_IMPORT_STATUS_LABEL, type OrderImportStatus } from "@/lib/inventory/order-import"
 
 export const metadata = {
   title: "Orders | Admin",
@@ -93,6 +95,28 @@ export default async function OrdersPage({
   const locationName = new Map(locationList.map((l) => [l.id, l.name]))
 
   const v2Ids = orders.filter((o) => o.order_version === 2).map((o) => o.id)
+  const [{ data: vendorRows }, { data: pendingRows }, { data: importedRows }] = await Promise.all([
+    supabase.from("vendors").select("id, name").order("name"),
+    supabase
+      .from("order_imports")
+      .select("id, status, file_name, created_at, location_id, vendors(name)")
+      .neq("status", "imported")
+      .order("created_at", { ascending: false })
+      .limit(50),
+    v2Ids.length
+      ? supabase.from("order_imports").select("purchase_order_id").in("purchase_order_id", v2Ids)
+      : Promise.resolve({ data: [] as { purchase_order_id: string }[] }),
+  ])
+  const pendingImports = (pendingRows ?? []) as {
+    id: string
+    status: OrderImportStatus
+    file_name: string
+    created_at: string
+    location_id: number
+    vendors: { name: string } | { name: string }[] | null
+  }[]
+  const importedOrderIds = new Set((importedRows ?? []).map((r) => r.purchase_order_id as string))
+
   const progress = new Map<string, { lines: number; done: number; received: boolean }>()
   if (v2Ids.length > 0) {
     const { data: statusRows } = await supabase
@@ -114,11 +138,45 @@ export default async function OrdersPage({
         title="Orders"
         description="Build orders from suggestions, one per supplier. Older orders created from a count still open as order sheets."
         actions={
-          <Button asChild>
-            <Link href="/admin/inventory/orders/suggestions">Order suggestions</Link>
-          </Button>
+          <div className="flex flex-wrap gap-2">
+            <OrderImportUploadDialog
+              vendors={(vendorRows ?? []) as { id: string; name: string }[]}
+              locations={locationList}
+              defaultLocationId={locationFilter}
+            />
+            <Button asChild>
+              <Link href="/admin/inventory/orders/suggestions">Order suggestions</Link>
+            </Button>
+          </div>
         }
       />
+
+      {pendingImports.length ? (
+        <section aria-labelledby="pending-imports-heading" className="mb-6 rounded-lg border border-border bg-card p-4">
+          <h2 id="pending-imports-heading" className="text-sm font-semibold text-foreground">
+            Uploaded orders to review
+          </h2>
+          <ul className="mt-2 flex flex-col divide-y divide-border">
+            {pendingImports.map((imp) => {
+              const vendor = Array.isArray(imp.vendors) ? imp.vendors[0] : imp.vendors
+              return (
+                <li key={imp.id} className="flex flex-wrap items-center justify-between gap-2 py-2 text-sm">
+                  <Link
+                    href={`/admin/inventory/order-imports/${imp.id}`}
+                    className="font-medium text-foreground underline-offset-4 hover:underline"
+                  >
+                    {vendor?.name ?? "Unknown vendor"}
+                    <span className="ml-2 font-normal text-muted-foreground">{imp.file_name}</span>
+                  </Link>
+                  <span className="text-xs text-muted-foreground">
+                    {`${locationName.get(imp.location_id) ?? "—"} · ${formatDateTime(imp.created_at)} · ${ORDER_IMPORT_STATUS_LABEL[imp.status]}`}
+                  </span>
+                </li>
+              )
+            })}
+          </ul>
+        </section>
+      ) : null}
 
       <OrdersFilters statusOptions={FILTERS} status={filter} locations={locationList} location={locationFilter} />
 
@@ -163,7 +221,7 @@ export default async function OrdersPage({
                         <span className="block text-xs text-muted-foreground">{formatDateTime(order.created_at)}</span>
                       </TableCell>
                       <TableCell>{locationName.get(order.location_id) ?? "—"}</TableCell>
-                      <TableCell className="whitespace-nowrap">{isV2 ? "Suggestions" : formatCountDate(count?.count_date)}</TableCell>
+                      <TableCell className="whitespace-nowrap">{importedOrderIds.has(order.id) ? "Uploaded" : isV2 ? "Suggestions" : formatCountDate(count?.count_date)}</TableCell>
                       <TableCell className="text-right tabular-nums">{order.purchase_order_lines.length}</TableCell>
                       <TableCell className="whitespace-nowrap text-right tabular-nums">
                         {isV2 ? (
