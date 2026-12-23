@@ -125,6 +125,39 @@ export async function recordInvoicePayment(input: unknown): Promise<Result> {
   })
 }
 
+export async function updateInvoicePayment(input: unknown): Promise<Result> {
+  const parsed = z
+    .object({
+      paymentId: uuid,
+      amount: z
+        .number()
+        .min(-1_000_000)
+        .max(1_000_000)
+        .refine((v) => v !== 0, "Enter a payment amount."),
+      paidOn: date,
+      method: z.enum(PAYMENT_METHODS),
+      reference: z.string().trim().max(100).nullable(),
+      notes: z.string().trim().max(500).nullable(),
+    })
+    .safeParse(input)
+  if (!parsed.success) return invalid(parsed.error)
+  const d = parsed.data
+  return call("invoices.pay", "update_invoice_payment", {
+    p_payment_id: d.paymentId,
+    p_amount: d.amount,
+    p_paid_on: d.paidOn,
+    p_method: d.method,
+    p_reference: d.reference || null,
+    p_notes: d.notes || null,
+  })
+}
+
+export async function deleteInvoicePayment(paymentId: unknown): Promise<Result> {
+  const parsed = uuid.safeParse(paymentId)
+  if (!parsed.success) return invalid(parsed.error)
+  return call("invoices.pay", "delete_invoice_payment", { p_payment_id: parsed.data })
+}
+
 export async function setInvoiceScheduled(input: unknown): Promise<Result> {
   const parsed = z.object({ invoiceId: uuid, scheduled: z.boolean() }).safeParse(input)
   if (!parsed.success) return invalid(parsed.error)
