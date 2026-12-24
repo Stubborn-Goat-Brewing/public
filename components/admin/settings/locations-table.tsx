@@ -18,6 +18,7 @@ import {
 } from "@/components/ui/dialog"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
 import { saveLocation } from "@/app/admin/settings/location-actions"
+import { DEFAULT_TIMEZONE, US_TIMEZONES, timezoneLabel } from "@/lib/admin/timezones"
 
 export interface LocationRecord {
   id: number
@@ -25,6 +26,7 @@ export interface LocationRecord {
   address: string | null
   phone: string | null
   is_active: boolean
+  timezone: string
 }
 
 export function LocationsTable({ locations }: { locations: LocationRecord[] }) {
@@ -62,7 +64,12 @@ export function LocationsTable({ locations }: { locations: LocationRecord[] }) {
             ) : (
               locations.map((l) => (
                 <TableRow key={l.id}>
-                  <TableCell className="font-medium text-foreground">{l.name}</TableCell>
+                  <TableCell>
+                    <div className="flex flex-col">
+                      <span className="font-medium text-foreground">{l.name}</span>
+                      <span className="text-xs text-muted-foreground">{`${timezoneLabel(l.timezone)} time`}</span>
+                    </div>
+                  </TableCell>
                   <TableCell className="max-w-xs whitespace-pre-line text-muted-foreground">{l.address ?? "—"}</TableCell>
                   <TableCell className="whitespace-nowrap">
                     {l.phone ? (
@@ -120,6 +127,8 @@ function LocationDialog({ location, onClose }: { location: LocationRecord | null
     phone: location?.phone ?? "",
   })
   const [isActive, setIsActive] = useState(location?.is_active ?? true)
+  const [timezone, setTimezone] = useState(location?.timezone ?? DEFAULT_TIMEZONE)
+  const knownTimezone = US_TIMEZONES.some((t) => t.value === timezone)
 
   const set = (key: keyof typeof form) => (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) =>
     setForm((f) => ({ ...f, [key]: e.target.value }))
@@ -127,7 +136,7 @@ function LocationDialog({ location, onClose }: { location: LocationRecord | null
   function submit(e: React.FormEvent) {
     e.preventDefault()
     startTransition(async () => {
-      const result = await saveLocation({ id: location?.id ?? null, ...form, is_active: isActive })
+      const result = await saveLocation({ id: location?.id ?? null, ...form, is_active: isActive, timezone })
       if (!result?.ok) {
         toast.error(result?.error ?? "Could not save location.")
         return
@@ -169,6 +178,26 @@ function LocationDialog({ location, onClose }: { location: LocationRecord | null
           <div className="flex flex-col gap-1.5">
             <Label htmlFor="loc-phone">Phone</Label>
             <Input id="loc-phone" type="tel" maxLength={40} autoComplete="tel" value={form.phone} onChange={set("phone")} />
+          </div>
+          <div className="flex flex-col gap-1.5">
+            <Label htmlFor="loc-timezone">Timezone</Label>
+            <select
+              id="loc-timezone"
+              value={timezone}
+              onChange={(e) => setTimezone(e.target.value)}
+              aria-describedby="loc-timezone-help"
+              className="h-9 rounded-md border border-input bg-background px-3 text-sm text-foreground"
+            >
+              {knownTimezone ? null : <option value={timezone}>{timezone}</option>}
+              {US_TIMEZONES.map((t) => (
+                <option key={t.value} value={t.value}>
+                  {t.label}
+                </option>
+              ))}
+            </select>
+            <p id="loc-timezone-help" className="text-xs leading-relaxed text-muted-foreground">
+              Used for shift times, task due dates, and daily reports at this location.
+            </p>
           </div>
           <div className="flex items-center justify-between gap-3 rounded-md border border-border p-3">
             <div>

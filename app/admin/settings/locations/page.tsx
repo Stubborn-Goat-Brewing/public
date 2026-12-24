@@ -14,7 +14,7 @@ export default async function LocationsPage() {
   const { email, supabase } = await requireAdmin("settings.manage")
   const { data, error } = await supabase
     .from("locations")
-    .select("id, name, address, phone, is_active")
+    .select("id, name, address, phone, is_active, timezone")
     .order("sort_order")
 
   return (

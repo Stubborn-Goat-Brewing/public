@@ -25,7 +25,8 @@ const AREAS: Record<string, { label: string; tables: string[] }> = {
     tables: ["products", "bar_products", "product_locations", "bar_product_locations", "vendors", "vendor_contacts", "vendor_ordering_credentials", "inventory_counts", "inventory_count_lines"],
   },
   orders: { label: "Orders", tables: ["purchase_orders", "purchase_order_lines"] },
-  settings: { label: "Users & settings", tables: ["admin_users", "admin_user_roles", "locations"] },
+  settings: { label: "Users & settings", tables: ["admin_users", "admin_user_roles", "people", "person_roles", "person_locations", "staff_roles", "staff_role_permissions", "organizations", "locations"],
+  },
 }
 
 const TABLE_LABELS: Record<string, string> = {
@@ -50,6 +51,12 @@ const TABLE_LABELS: Record<string, string> = {
   purchase_order_lines: "Order line",
   admin_users: "User",
   admin_user_roles: "User role",
+  people: "Person",
+  person_roles: "Role assignment",
+  person_locations: "Person location",
+  staff_roles: "Role",
+  staff_role_permissions: "Role permission",
+  organizations: "Organization",
   locations: "Location",
 }
 

@@ -91,6 +91,7 @@ export const SETTINGS_SECTION: AdminWorkflow = {
   pages: [
     { href: "/admin/settings", label: "Account", exact: true },
     { href: "/admin/settings/users", label: "Users", permission: ["users.manage"] },
+    { href: "/admin/settings/roles", label: "Roles", permission: ["users.manage"] },
     { href: "/admin/settings/locations", label: "Locations", permission: ["settings.manage"] },
     { href: "/admin/settings/history", label: "Change History", permission: ["audit.view"] },
   ],
