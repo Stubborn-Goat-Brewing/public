@@ -9,9 +9,17 @@ import { isStaffEmail, STAFF_EMAIL_DOMAIN } from "@/lib/admin/sso"
 type Result = { ok: boolean; error?: string }
 
 const DENIED: Result = { ok: false, error: "You do not have permission to manage users, or your session expired." }
-const ROLE_KEYS = ["system_admin", "inventory_submitter", "inventory_manager", "ordering_manager", "event_manager"] as const
 
-const roles = z.array(z.enum(ROLE_KEYS)).min(1, "Assign at least one role.")
+/** A null location means the role applies at every location. The database checks that roles and locations exist. */
+const assignments = z
+  .array(
+    z.object({
+      role_key: z.string().trim().min(1).max(80).regex(/^[a-z0-9_]+$/, "Unknown role."),
+      location_id: z.number().int().positive().max(32767).nullable(),
+    }),
+  )
+  .min(1, "Assign at least one role.")
+  .max(100, "Too many role assignments.")
 const displayName = z.string().trim().max(120).optional().transform((v) => v || null)
 
 const createSchema = z.object({
@@ -23,14 +31,14 @@ const createSchema = z.object({
     .max(254)
     .refine(isStaffEmail, `Staff must use an @${STAFF_EMAIL_DOMAIN} address.`),
   display_name: displayName,
-  roles,
+  assignments,
 })
 
 const updateSchema = z.object({
   user_id: z.string().uuid(),
   display_name: displayName,
   is_active: z.boolean(),
-  roles,
+  assignments,
 })
 
 function firstIssue(error: z.ZodError) {
@@ -70,11 +78,11 @@ export async function createStaffUser(input: unknown): Promise<Result> {
     createdHere = true
   }
 
-  const { error } = await session.supabase.rpc("save_staff_user", {
+  const { error } = await session.supabase.rpc("save_person_access", {
     p_user_id: userId,
     p_display_name: v.display_name,
     p_is_active: true,
-    p_roles: v.roles,
+    p_assignments: v.assignments,
   })
   if (error) {
     if (createdHere) await createAdminClient().auth.admin.deleteUser(userId)
@@ -82,6 +90,7 @@ export async function createStaffUser(input: unknown): Promise<Result> {
   }
 
   revalidatePath("/admin/settings/users")
+  revalidatePath("/admin/settings/roles")
   return { ok: true }
 }
 
@@ -92,11 +101,11 @@ export async function updateStaffUser(input: unknown): Promise<Result> {
   if (!session) return DENIED
   const v = parsed.data
 
-  const { error } = await session.supabase.rpc("save_staff_user", {
+  const { error } = await session.supabase.rpc("save_person_access", {
     p_user_id: v.user_id,
     p_display_name: v.display_name,
     p_is_active: v.is_active,
-    p_roles: v.roles,
+    p_assignments: v.assignments,
   })
   if (error) return { ok: false, error: error.message }
 
@@ -106,5 +115,6 @@ export async function updateStaffUser(input: unknown): Promise<Result> {
   }
 
   revalidatePath("/admin/settings/users")
+  revalidatePath("/admin/settings/roles")
   return { ok: true }
 }

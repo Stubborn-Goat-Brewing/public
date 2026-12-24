@@ -3,7 +3,7 @@
 import { useState, useTransition } from "react"
 import Link from "next/link"
 import { useRouter } from "next/navigation"
-import { AlertTriangle, Ban, Check, Link2, Loader2, RefreshCw, RotateCcw, Unlink } from "lucide-react"
+import { AlertTriangle, Ban, Check, Link2, Loader2, Pencil, RefreshCw, RotateCcw, Trash2, Unlink } from "lucide-react"
 import { toast } from "sonner"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
@@ -21,6 +21,7 @@ import {
 } from "@/components/ui/dialog"
 import {
   confirmNotDuplicate,
+  deleteInvoicePayment,
   endInvoiceDispute,
   linkInvoiceOrder,
   recordInvoicePayment,
@@ -30,6 +31,7 @@ import {
   setInvoiceScheduled,
   unlinkInvoiceOrder,
   updateInvoiceExtras,
+  updateInvoicePayment,
   voidInvoice,
 } from "@/app/admin/inventory/invoice-v2-actions"
 import {
@@ -85,6 +87,14 @@ export interface InvoicePayment {
   by: string | null
 }
 
+export interface PaymentHistoryEntry {
+  key: string
+  at: string
+  action: "Recorded" | "Edited" | "Deleted"
+  actor: string
+  summary: string
+}
+
 type Result = { ok: boolean; error?: string }
 
 function parseMoney(value: string): number | null | "invalid" {
@@ -101,6 +111,7 @@ export function InvoiceControls({
   flags,
   payments,
   canPay,
+  paymentHistory,
 }: {
   invoice: ControlsInvoice
   linkedOrders: OrderRef[]
@@ -108,6 +119,7 @@ export function InvoiceControls({
   flags: InvoiceFlag[]
   payments: InvoicePayment[]
   canPay: boolean
+  paymentHistory: PaymentHistoryEntry[]
 }) {
   const router = useRouter()
   const [pending, startTransition] = useTransition()
@@ -260,7 +272,14 @@ export function InvoiceControls({
 
       <ExtrasSection key={`${invoice.due_date}-${invoice.freight}-${invoice.credits}`} invoice={invoice} locked={locked} pending={pending} run={run} />
 
-      <PaymentsSection invoice={invoice} payments={payments} canPay={canPay} pending={pending} run={run} />
+      <PaymentsSection
+        invoice={invoice}
+        payments={payments}
+        canPay={canPay}
+        history={paymentHistory}
+        pending={pending}
+        run={run}
+      />
     </div>
   )
 }
@@ -409,17 +428,21 @@ function PaymentsSection({
   invoice,
   payments,
   canPay,
+  history,
   pending,
   run,
 }: {
   invoice: ControlsInvoice
   payments: InvoicePayment[]
   canPay: boolean
+  history: PaymentHistoryEntry[]
   pending: boolean
   run: Run
 }) {
   const voided = invoice.voided_at !== null
   const balance = invoice.total !== null ? invoice.total - invoice.amount_paid : null
+  const paidInFull = balance !== null && balance <= 0.005
+  const editable = canPay && !voided
 
   return (
     <section aria-labelledby="inv-payments" className="flex flex-col gap-3 rounded-lg border border-border bg-card p-4">
@@ -438,15 +461,23 @@ function PaymentsSection({
       {payments.length ? (
         <ul className="flex flex-col divide-y divide-border">
           {payments.map((p) => (
-            <li key={p.id} className="flex flex-wrap items-baseline justify-between gap-2 py-2 text-sm">
+            <li key={p.id} className="flex flex-wrap items-center justify-between gap-2 py-2 text-sm">
               <span className="text-foreground">
                 {formatCountDate(p.paid_on)} · {PAYMENT_METHOD_LABEL[p.method]}
                 {p.reference ? ` ${p.reference}` : ""}
                 {p.notes ? <span className="text-muted-foreground"> · {p.notes}</span> : null}
                 {p.by ? <span className="text-muted-foreground"> · {p.by}</span> : null}
               </span>
-              <span className={cn("tabular-nums", p.amount < 0 ? "text-destructive" : "text-foreground")}>
-                {formatMoney(p.amount)}
+              <span className="flex items-center gap-1">
+                <span className={cn("tabular-nums", p.amount < 0 ? "text-destructive" : "text-foreground")}>
+                  {formatMoney(p.amount)}
+                </span>
+                {editable ? (
+                  <>
+                    <PaymentDialog invoiceId={invoice.id} payment={p} balance={balance} pending={pending} run={run} />
+                    <DeletePaymentDialog payment={p} pending={pending} run={run} />
+                  </>
+                ) : null}
               </span>
             </li>
           ))}
@@ -484,20 +515,83 @@ function PaymentsSection({
               onSubmit={(reason, done) => run(() => voidInvoice({ invoiceId: invoice.id, reason }), "Invoice voided.", done)}
             />
           ) : null}
-          <PaymentDialog invoiceId={invoice.id} balance={balance} pending={pending} run={run} />
+          {paidInFull ? (
+            <p className="self-center text-sm text-muted-foreground">
+              Paid in full. Edit or delete a payment above to make changes.
+            </p>
+          ) : (
+            <PaymentDialog invoiceId={invoice.id} balance={balance} pending={pending} run={run} />
+          )}
         </div>
+      ) : null}
+      {history.length ? (
+        <details className="group border-t border-border pt-3 text-sm">
+          <summary className="cursor-pointer select-none text-muted-foreground hover:text-foreground">
+            Payment history ({history.length})
+          </summary>
+          <ol className="mt-2 flex flex-col gap-2">
+            {history.map((h) => (
+              <li key={h.key} className="flex flex-col gap-0.5 leading-relaxed sm:flex-row sm:gap-2">
+                <span className="shrink-0 tabular-nums text-muted-foreground">{h.at}</span>
+                <span className="text-foreground">
+                  <span className={cn("font-medium", h.action === "Deleted" && "text-destructive")}>{h.action}</span>{" "}
+                  {h.summary}
+                  <span className="text-muted-foreground"> · {h.actor}</span>
+                </span>
+              </li>
+            ))}
+          </ol>
+        </details>
       ) : null}
     </section>
   )
 }
 
+function DeletePaymentDialog({ payment, pending, run }: { payment: InvoicePayment; pending: boolean; run: Run }) {
+  const [open, setOpen] = useState(false)
+  const label = `${formatMoney(payment.amount)} ${PAYMENT_METHOD_LABEL[payment.method].toLowerCase()} payment on ${formatCountDate(payment.paid_on)}`
+
+  return (
+    <Dialog open={open} onOpenChange={setOpen}>
+      <DialogTrigger asChild>
+        <Button variant="ghost" size="icon" className="h-8 w-8" aria-label={`Delete ${label}`}>
+          <Trash2 className="h-4 w-4" aria-hidden="true" />
+        </Button>
+      </DialogTrigger>
+      <DialogContent>
+        <DialogHeader>
+          <DialogTitle>Delete this payment?</DialogTitle>
+          <DialogDescription>
+            {`This removes the ${label} and updates the invoice balance. This can't be undone.`}
+          </DialogDescription>
+        </DialogHeader>
+        <DialogFooter>
+          <Button variant="outline" onClick={() => setOpen(false)}>
+            Cancel
+          </Button>
+          <Button
+            variant="destructive"
+            disabled={pending}
+            onClick={() => run(() => deleteInvoicePayment(payment.id), "Payment deleted.", () => setOpen(false))}
+          >
+            {pending ? <Loader2 className="mr-1.5 h-4 w-4 animate-spin" aria-hidden="true" /> : null}
+            Delete payment
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  )
+}
+
 function PaymentDialog({
   invoiceId,
+  payment,
   balance,
   pending,
   run,
 }: {
   invoiceId: string
+  payment?: InvoicePayment
   balance: number | null
   pending: boolean
   run: Run
@@ -512,7 +606,14 @@ function PaymentDialog({
 
   function onOpenChange(next: boolean) {
     setOpen(next)
-    if (next) {
+    if (!next) return
+    if (payment) {
+      setAmount(payment.amount.toFixed(2))
+      setPaidOn(payment.paid_on)
+      setMethod(payment.method)
+      setReference(payment.reference ?? "")
+      setNotes(payment.notes ?? "")
+    } else {
       setAmount(balance !== null && balance > 0 ? balance.toFixed(2) : "")
       setPaidOn(new Date().toLocaleDateString("en-CA"))
       setReference("")
@@ -524,18 +625,13 @@ function PaymentDialog({
   function submit() {
     const value = parseMoney(amount)
     if (value === null || value === "invalid" || value === 0) return void toast.error("Enter a payment amount.")
+    const fields = { amount: value, paidOn, method, reference: reference || null, notes: notes || null }
     run(
       () =>
-        recordInvoicePayment({
-          invoiceId,
-          amount: value,
-          paidOn,
-          method,
-          reference: reference || null,
-          notes: notes || null,
-          idempotencyKey: key,
-        }),
-      value < 0 ? "Refund recorded." : "Payment recorded.",
+        payment
+          ? updateInvoicePayment({ paymentId: payment.id, ...fields })
+          : recordInvoicePayment({ invoiceId, ...fields, idempotencyKey: key }),
+      payment ? "Payment updated." : value < 0 ? "Refund recorded." : "Payment recorded.",
       () => setOpen(false),
     )
   }
@@ -543,12 +639,27 @@ function PaymentDialog({
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogTrigger asChild>
-        <Button>Record payment</Button>
+        {payment ? (
+          <Button
+            variant="ghost"
+            size="icon"
+            className="h-8 w-8"
+            aria-label={`Edit ${formatMoney(payment.amount)} payment on ${formatCountDate(payment.paid_on)}`}
+          >
+            <Pencil className="h-4 w-4" aria-hidden="true" />
+          </Button>
+        ) : (
+          <Button>Record payment</Button>
+        )}
       </DialogTrigger>
       <DialogContent>
         <DialogHeader>
-          <DialogTitle>Record a payment</DialogTitle>
-          <DialogDescription>Enter a negative amount to record a refund from the supplier.</DialogDescription>
+          <DialogTitle>{payment ? "Edit payment" : "Record a payment"}</DialogTitle>
+          <DialogDescription>
+            {payment
+              ? "Payments can't add up to more than the invoice total."
+              : "Enter a negative amount to record a refund from the supplier."}
+          </DialogDescription>
         </DialogHeader>
         <div className="grid gap-3 sm:grid-cols-2">
           <Field id="pay-amount" label="Amount">
@@ -584,7 +695,7 @@ function PaymentDialog({
           </Button>
           <Button disabled={pending || !paidOn} onClick={submit}>
             {pending ? <Loader2 className="mr-1.5 h-4 w-4 animate-spin" aria-hidden="true" /> : null}
-            Record
+            {payment ? "Save" : "Record"}
           </Button>
         </DialogFooter>
       </DialogContent>

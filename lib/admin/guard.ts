@@ -27,7 +27,7 @@ interface StaffProfileRow {
  * Loads the signed-in staff member once per request.
  *
  * Roles and permissions come from `my_staff_profile()`, which reads the
- * `admin_users` / `admin_user_roles` tables. Never derive them from
+ * `admin_users`, `people`, and `person_roles` tables. Never derive them from
  * `user_metadata`: users can write their own metadata, so a metadata flag
  * would be self-grantable.
  */

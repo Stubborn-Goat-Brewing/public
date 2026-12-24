@@ -30,7 +30,7 @@ import {
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
 import { formatDateTime, formatMoney, formatNumber, type OrderStatus } from "@/lib/inventory/format"
-import { displayUnitOf, formatBase, isBaseUnit } from "@/lib/inventory/units"
+import { displayUnitOf, formatCount, isBaseUnit } from "@/lib/inventory/units"
 
 export interface PoUnit {
   id: string
@@ -284,7 +284,7 @@ export function SupplierOrderView({
                   return (
                   <li key={l.id} className="flex flex-wrap gap-x-2 text-foreground">
                     <span>
-                      {formatBase(l.qty_base, ctx)} {l.label}
+                      {formatCount(l.qty_base, ctx)} · {l.label}
                     </span>
                     <span className="text-muted-foreground">
                       {[

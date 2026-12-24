@@ -19,33 +19,64 @@ import {
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
 import { createStaffUser, updateStaffUser } from "@/app/admin/settings/user-actions"
 
+/** A null location means the role applies at every location. */
+export interface RoleAssignment {
+  role_key: string
+  location_id: number | null
+}
+
 export interface StaffUser {
   user_id: string
   email: string
   display_name: string | null
   is_active: boolean
-  roles: string[]
+  assignments: RoleAssignment[]
 }
 
 export interface RoleOption {
   key: string
   name: string
   description: string
+  grants_all: boolean
+  is_archived: boolean
+}
+
+export interface LocationOption {
+  id: number
+  name: string
 }
 
 type Editing = { mode: "new" } | { mode: "edit"; user: StaffUser } | null
+/** Per selected role: every location, or the chosen location ids. */
+type Scope = "all" | number[]
 
 export function UsersTable({
   users,
   roles,
+  locations,
   currentUserId,
 }: {
   users: StaffUser[]
   roles: RoleOption[]
+  locations: LocationOption[]
   currentUserId: string
 }) {
   const [editing, setEditing] = useState<Editing>(null)
   const roleName = new Map(roles.map((r) => [r.key, r.name]))
+  const roleOrder = new Map(roles.map((r, i) => [r.key, i]))
+  const locationName = new Map(locations.map((l) => [l.id, l.name]))
+
+  function summarize(assignments: RoleAssignment[]) {
+    const byRole = new Map<string, (number | null)[]>()
+    for (const a of assignments) byRole.set(a.role_key, [...(byRole.get(a.role_key) ?? []), a.location_id])
+    return [...byRole.entries()]
+      .sort(([a], [b]) => (roleOrder.get(a) ?? 999) - (roleOrder.get(b) ?? 999))
+      .map(([key, locs]) => ({
+        key,
+        label: roleName.get(key) ?? key,
+        where: locs.includes(null) ? null : locs.map((id) => locationName.get(id as number) ?? `#${id}`).join(", "),
+      }))
+  }
 
   return (
     <div className="flex flex-col gap-4">
@@ -89,9 +120,13 @@ export function UsersTable({
                   </TableCell>
                   <TableCell>
                     <ul className="flex flex-wrap gap-1.5">
-                      {u.roles.map((r) => (
-                        <li key={r} className="rounded-full border border-border bg-secondary px-2 py-0.5 text-xs font-medium text-secondary-foreground">
-                          {roleName.get(r) ?? r}
+                      {summarize(u.assignments).map((r) => (
+                        <li
+                          key={r.key}
+                          className="rounded-full border border-border bg-secondary px-2 py-0.5 text-xs font-medium text-secondary-foreground"
+                        >
+                          {r.label}
+                          {r.where ? <span className="font-normal text-muted-foreground">{` · ${r.where}`}</span> : null}
                         </li>
                       ))}
                     </ul>
@@ -126,6 +161,7 @@ export function UsersTable({
           key={editing.mode === "new" ? "new" : editing.user.user_id}
           user={editing.mode === "edit" ? editing.user : null}
           roles={roles}
+          locations={locations}
           isSelf={editing.mode === "edit" && editing.user.user_id === currentUserId}
           onClose={() => setEditing(null)}
         />
@@ -134,14 +170,32 @@ export function UsersTable({
   )
 }
 
+function toScopes(assignments: RoleAssignment[]): Record<string, Scope> {
+  const scopes: Record<string, Scope> = {}
+  for (const a of assignments) {
+    const current = scopes[a.role_key]
+    if (a.location_id === null || current === "all") scopes[a.role_key] = "all"
+    else scopes[a.role_key] = [...(current ?? []), a.location_id]
+  }
+  return scopes
+}
+
+function toAssignments(scopes: Record<string, Scope>): RoleAssignment[] {
+  return Object.entries(scopes).flatMap(([role_key, scope]): RoleAssignment[] =>
+    scope === "all" ? [{ role_key, location_id: null }] : scope.map((location_id) => ({ role_key, location_id })),
+  )
+}
+
 function UserDialog({
   user,
   roles,
+  locations,
   isSelf,
   onClose,
 }: {
   user: StaffUser | null
   roles: RoleOption[]
+  locations: LocationOption[]
   isSelf: boolean
   onClose: () => void
 }) {
@@ -150,20 +204,44 @@ function UserDialog({
   const [email, setEmail] = useState(user?.email ?? "")
   const [name, setName] = useState(user?.display_name ?? "")
   const [isActive, setIsActive] = useState(user?.is_active ?? true)
-  const [selected, setSelected] = useState<string[]>(user?.roles ?? [])
+  const [scopes, setScopes] = useState<Record<string, Scope>>(() => toScopes(user?.assignments ?? []))
 
-  const isAdmin = selected.includes("system_admin")
+  const adminKeys = new Set(roles.filter((r) => r.grants_all).map((r) => r.key))
+  const isAdmin = Object.keys(scopes).some((k) => adminKeys.has(k))
+  const wasSelfAdmin = isSelf && (user?.assignments ?? []).some((a) => adminKeys.has(a.role_key))
+  // Archived roles stay visible only for people who still hold them, so they can be removed.
+  const shownRoles = roles.filter((r) => !r.is_archived || r.key in scopes)
+  const hasEmptyScope = Object.values(scopes).some((s) => s !== "all" && s.length === 0)
+  const multiLocation = locations.length > 1
 
-  function toggle(key: string, on: boolean) {
-    setSelected((s) => (on ? [...s, key] : s.filter((k) => k !== key)))
+  function toggleRole(key: string, on: boolean) {
+    setScopes((s) => {
+      const next = { ...s }
+      if (on) next[key] = "all"
+      else delete next[key]
+      return next
+    })
+  }
+
+  function setScope(key: string, scope: Scope) {
+    setScopes((s) => ({ ...s, [key]: scope }))
+  }
+
+  function toggleLocation(key: string, id: number, on: boolean) {
+    setScopes((s) => {
+      const current = s[key]
+      const list = current === "all" || !current ? [] : current
+      return { ...s, [key]: on ? [...list, id] : list.filter((l) => l !== id) }
+    })
   }
 
   function submit(e: React.FormEvent) {
     e.preventDefault()
+    const assignments = toAssignments(scopes)
     startTransition(async () => {
       const result = user
-        ? await updateStaffUser({ user_id: user.user_id, display_name: name, is_active: isActive, roles: selected })
-        : await createStaffUser({ email, display_name: name, roles: selected })
+        ? await updateStaffUser({ user_id: user.user_id, display_name: name, is_active: isActive, assignments })
+        : await createStaffUser({ email, display_name: name, assignments })
       if (!result.ok) {
         toast.error(result.error ?? "Could not save user.")
         return
@@ -208,29 +286,65 @@ function UserDialog({
 
           <fieldset className="flex flex-col gap-2">
             <legend className="mb-1 text-sm font-medium text-foreground">Roles</legend>
-            {roles.map((r) => {
-              const checked = selected.includes(r.key)
-              const coveredByAdmin = isAdmin && r.key !== "system_admin"
-              const lockedSelf = isSelf && r.key === "system_admin" && user?.roles.includes("system_admin")
+            {shownRoles.map((r) => {
+              const scope = scopes[r.key]
+              const checked = scope !== undefined
+              const coveredByAdmin = isAdmin && !r.grants_all
+              const lockedSelf = wasSelfAdmin && r.grants_all
+              const inputId = `role-${r.key}`
               return (
-                <label
-                  key={r.key}
-                  className="flex cursor-pointer items-start gap-3 rounded-md border border-border p-3 has-[:checked]:border-primary"
-                >
-                  <input
-                    type="checkbox"
-                    className="mt-0.5 h-4 w-4 accent-primary"
-                    checked={checked}
-                    disabled={Boolean(lockedSelf)}
-                    onChange={(e) => toggle(r.key, e.target.checked)}
-                  />
-                  <span className="flex flex-col gap-0.5">
-                    <span className="text-sm font-medium text-foreground">{r.name}</span>
-                    <span className="text-xs leading-relaxed text-muted-foreground">
-                      {coveredByAdmin ? "Already included with System Administrator." : r.description}
+                <div key={r.key} className="flex flex-col gap-3 rounded-md border border-border p-3 has-[:checked]:border-primary">
+                  <label htmlFor={inputId} className="flex cursor-pointer items-start gap-3">
+                    <input
+                      id={inputId}
+                      type="checkbox"
+                      className="mt-0.5 h-4 w-4 accent-primary"
+                      checked={checked}
+                      disabled={lockedSelf}
+                      onChange={(e) => toggleRole(r.key, e.target.checked)}
+                    />
+                    <span className="flex flex-col gap-0.5">
+                      <span className="text-sm font-medium text-foreground">
+                        {r.name}
+                        {r.is_archived ? <span className="ml-2 text-xs font-normal text-muted-foreground">(archived)</span> : null}
+                      </span>
+                      <span className="text-xs leading-relaxed text-muted-foreground">
+                        {coveredByAdmin ? "Already included with System Administrator." : r.description}
+                      </span>
                     </span>
-                  </span>
-                </label>
+                  </label>
+
+                  {checked && multiLocation && !r.grants_all ? (
+                    <div className="ml-7 flex flex-col gap-2" role="group" aria-label={`Where ${r.name} applies`}>
+                      <div className="flex flex-wrap gap-2">
+                        <ScopeButton active={scope === "all"} onClick={() => setScope(r.key, "all")}>
+                          All locations
+                        </ScopeButton>
+                        <ScopeButton active={scope !== "all"} onClick={() => scope === "all" && setScope(r.key, [])}>
+                          Only some
+                        </ScopeButton>
+                      </div>
+                      {scope !== "all" ? (
+                        <div className="flex flex-wrap gap-x-4 gap-y-2">
+                          {locations.map((l) => (
+                            <label key={l.id} className="flex cursor-pointer items-center gap-2 text-sm text-foreground">
+                              <input
+                                type="checkbox"
+                                className="h-4 w-4 accent-primary"
+                                checked={scope.includes(l.id)}
+                                onChange={(e) => toggleLocation(r.key, l.id, e.target.checked)}
+                              />
+                              {l.name}
+                            </label>
+                          ))}
+                          {scope.length === 0 ? (
+                            <p className="w-full text-xs text-destructive">Pick at least one location.</p>
+                          ) : null}
+                        </div>
+                      ) : null}
+                    </div>
+                  ) : null}
+                </div>
               )
             })}
           </fieldset>
@@ -251,12 +365,29 @@ function UserDialog({
             <Button type="button" variant="outline" onClick={onClose}>
               Cancel
             </Button>
-            <Button type="submit" disabled={pending || selected.length === 0}>
+            <Button type="submit" disabled={pending || Object.keys(scopes).length === 0 || hasEmptyScope}>
               {pending ? "Saving..." : user ? "Save changes" : "Add user"}
             </Button>
           </DialogFooter>
         </form>
       </DialogContent>
     </Dialog>
+  )
+}
+
+function ScopeButton({ active, onClick, children }: { active: boolean; onClick: () => void; children: React.ReactNode }) {
+  return (
+    <button
+      type="button"
+      aria-pressed={active}
+      onClick={onClick}
+      className={
+        active
+          ? "rounded-full border border-primary bg-primary/15 px-3 py-1 text-xs font-medium text-primary"
+          : "rounded-full border border-border px-3 py-1 text-xs font-medium text-muted-foreground hover:text-foreground"
+      }
+    >
+      {children}
+    </button>
   )
 }

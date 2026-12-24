@@ -4,6 +4,7 @@ import { revalidatePath, revalidateTag } from "next/cache"
 import { z } from "zod"
 import { getAdminSession } from "@/lib/admin/guard"
 import { EVENTS_CACHE_TAG } from "@/lib/events/fetch"
+import { US_TIMEZONES } from "@/lib/admin/timezones"
 
 type Result = { ok: boolean; error?: string; id?: string }
 
@@ -22,6 +23,7 @@ const locationSchema = z.object({
   address: optionalText(300),
   phone: optionalText(40),
   is_active: z.boolean(),
+  timezone: z.enum(US_TIMEZONES.map((t) => t.value) as [string, ...string[]]),
 })
 
 export async function saveLocation(input: unknown): Promise<Result> {
@@ -44,6 +46,7 @@ export async function saveLocation(input: unknown): Promise<Result> {
     p_address: v.address,
     p_phone: v.phone,
     p_is_active: v.is_active,
+    p_timezone: v.timezone,
   })
   if (error) return { ok: false, error: error.message }
 

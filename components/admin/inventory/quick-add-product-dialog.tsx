@@ -14,7 +14,8 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog"
-import { quickAddInvoiceProduct, type QuickAddedProduct } from "@/app/admin/inventory/invoice-actions"
+import { quickAddInvoiceProduct } from "@/app/admin/inventory/invoice-actions"
+import type { QuickAddedProduct } from "@/lib/inventory/quick-add-product"
 import { ORDER_UNIT_RULES, ORDER_UNIT_RULE_LABEL, type OrderUnitRule } from "@/lib/inventory/format"
 
 const SELECT_CLASS =
@@ -35,27 +36,49 @@ export type QuickAddCatalog = {
   containerSizes: string[]
 }
 
-export function QuickAddProductDialog({
+export type QuickAddFields = {
+  brand: string
+  name: string
+  categoryId: number | null
+  newCategory: string | null
+  subcategoryId: number | null
+  newSubcategory: string | null
+  container_size: string
+  units_per_case: number
+  order_unit: OrderUnitRule
+  vendor_item_code: string | null
+}
+
+type QuickAddSubmit<P extends QuickAddedProduct> = (
+  fields: QuickAddFields,
+) => Promise<{ ok: boolean; error?: string; product?: P; warning?: string }>
+
+/** Pass `invoiceId` for invoice lines, or `submit` to save through another server action. */
+export function QuickAddProductDialog<P extends QuickAddedProduct = QuickAddedProduct>({
   invoiceId,
+  submit,
   vendorName,
   catalog,
   seed,
   onOpenChange,
   onAdded,
 }: {
-  invoiceId: string
+  invoiceId?: string
+  submit?: QuickAddSubmit<P>
   vendorName: string
   catalog: QuickAddCatalog
   seed: QuickAddSeed | null
   onOpenChange: (open: boolean) => void
-  onAdded: (product: QuickAddedProduct) => void
+  onAdded: (product: P) => void
 }) {
+  const save: QuickAddSubmit<P> =
+    submit ?? ((fields) => quickAddInvoiceProduct({ ...fields, invoiceId }) as ReturnType<QuickAddSubmit<P>>)
   return (
     <Dialog open={seed !== null} onOpenChange={onOpenChange}>
       <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-lg">
         {seed ? (
           <QuickAddForm
-            invoiceId={invoiceId}
+            save={save}
             vendorName={vendorName}
             catalog={catalog}
             seed={seed}
@@ -68,20 +91,20 @@ export function QuickAddProductDialog({
   )
 }
 
-function QuickAddForm({
-  invoiceId,
+function QuickAddForm<P extends QuickAddedProduct>({
+  save,
   vendorName,
   catalog,
   seed,
   onCancel,
   onAdded,
 }: {
-  invoiceId: string
+  save: QuickAddSubmit<P>
   vendorName: string
   catalog: QuickAddCatalog
   seed: QuickAddSeed
   onCancel: () => void
-  onAdded: (product: QuickAddedProduct) => void
+  onAdded: (product: P) => void
 }) {
   const [pending, startTransition] = useTransition()
   const [error, setError] = useState<string | null>(null)
@@ -118,8 +141,7 @@ function QuickAddForm({
     e.preventDefault()
     setError(null)
     startTransition(async () => {
-      const result = await quickAddInvoiceProduct({
-        invoiceId,
+      const result = await save({
         brand: form.brand,
         name: form.name,
         categoryId: addingCategory || !form.category ? null : Number(form.category),
