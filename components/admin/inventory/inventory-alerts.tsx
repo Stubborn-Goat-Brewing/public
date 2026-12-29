@@ -1,6 +1,6 @@
 import Link from "next/link"
 import type { SupabaseClient } from "@supabase/supabase-js"
-import { AlertTriangle, CalendarClock, PackageX, Receipt, Truck } from "lucide-react"
+import { AlertTriangle, CalendarClock, PackageX, Receipt } from "lucide-react"
 import { hasAny, type Permission } from "@/lib/admin/permissions"
 import { expiryRows, invoiceFollowUpRows, lowStockRows, overdueRoutineRows } from "@/lib/inventory/reports"
 
@@ -18,19 +18,11 @@ export async function InventoryAlerts({ supabase, permissions }: { supabase: Sup
   const ctx = { supabase, locationId: null, rangeDays: 90 as const }
   const canOrders = hasAny(permissions, "orders.manage")
 
-  const [low, expiry, overdue, invoices, incoming] = await Promise.all([
+  const [low, expiry, overdue, invoices] = await Promise.all([
     safe(lowStockRows(ctx), []),
     safe(expiryRows(ctx), []),
     safe(overdueRoutineRows(ctx), []),
     canOrders ? safe(invoiceFollowUpRows(supabase), []) : Promise.resolve([]),
-    canOrders
-      ? safe(
-          Promise.resolve(supabase.from("po_line_status").select("purchase_order_id").eq("status", "ordered").gt("outstanding_base", 0)).then(
-            (r) => new Set(((r.data ?? []) as { purchase_order_id: string }[]).map((l) => l.purchase_order_id)).size,
-          ),
-          0,
-        )
-      : Promise.resolve(0),
   ])
 
   const out = low.filter((r) => r.status === "Out").length
@@ -75,15 +67,6 @@ export async function InventoryAlerts({ supabase, permissions }: { supabase: Sup
       href: "/admin/inventory/reports?r=invoices",
       tone: overdueInvoices ? "urgent" : "warn",
       icon: Receipt,
-    })
-  if (incoming)
-    alerts.push({
-      key: "incoming",
-      label: `${incoming} order${incoming === 1 ? "" : "s"} incoming`,
-      detail: "Ordered and waiting to be received",
-      href: "/admin/inventory/reports?r=outstanding",
-      tone: "warn",
-      icon: Truck,
     })
 
   if (!alerts.length) return null

@@ -6,13 +6,11 @@ import { AdminShell } from "@/components/admin/admin-shell"
 import { InventoryHeader } from "@/components/admin/inventory/inventory-subnav"
 import { InventoryAlerts } from "@/components/admin/inventory/inventory-alerts"
 import { StartInventoryButton } from "@/components/admin/inventory/start-count-button"
-import { OrderStatusBadge } from "@/components/admin/inventory/status-badge"
 import { Button } from "@/components/ui/button"
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
-import { formatCountDate, formatDateTime, type OrderStatus } from "@/lib/inventory/format"
+import { formatCountDate } from "@/lib/inventory/format"
 
 export const metadata = {
-  title: "Inventory and Ordering | Admin",
+  title: "Inventory | Admin",
   robots: { index: false, follow: false },
 }
 
@@ -33,19 +31,10 @@ interface CountSummary {
   inventory_count_lines: { on_hand: number | null; qty_base: number | null }[]
 }
 
-interface OpenOrder {
-  id: string
-  order_number: number
-  status: OrderStatus
-  location_id: number
-  created_at: string
-  purchase_order_lines: { ordered_qty: number | null; received_at: string | null }[]
-}
-
 export default async function InventoryOverviewPage() {
   const { email, supabase, permissions } = await requireAdmin(["inventory.count", "inventory.manage", "orders.manage"])
 
-  const [locationsRes, draftsRes, recentRes, ordersRes] = await Promise.all([
+  const [locationsRes, draftsRes, recentRes] = await Promise.all([
     supabase.from("locations").select("id, name").eq("is_active", true).order("sort_order"),
     supabase
       .from("inventory_counts")
@@ -58,26 +47,19 @@ export default async function InventoryOverviewPage() {
       .order("count_date", { ascending: false })
       .order("submitted_at", { ascending: false })
       .limit(50),
-    supabase
-      .from("purchase_orders")
-      .select("id, order_number, status, location_id, created_at, purchase_order_lines(ordered_qty, received_at)")
-      .neq("status", "closed")
-      .order("created_at", { ascending: false }),
   ])
 
   const locations = (locationsRes.data ?? []) as LocationRow[]
   const drafts = (draftsRes.data ?? []) as CountSummary[]
   const recent = (recentRes.data ?? []) as Omit<CountSummary, "inventory_count_lines">[]
-  const orders = (ordersRes.data ?? []) as OpenOrder[]
-  const locationName = new Map(locations.map((l) => [l.id, l.name]))
   const nameOf = await loadStaffNames(supabase, recent.map((c) => c.submitted_by_email))
-  const loadError = locationsRes.error ?? draftsRes.error ?? recentRes.error ?? ordersRes.error
+  const loadError = locationsRes.error ?? draftsRes.error ?? recentRes.error
 
   return (
     <AdminShell email={email}>
       <InventoryHeader
-        title="Inventory and Ordering"
-        description="Weekly counts for each location. Submitting a count creates an order sheet for anything below par."
+        title="Inventory"
+        description="Weekly counts and stock levels for each location."
         actions={
           <StartInventoryButton
             locations={locations.map((l) => ({
@@ -158,63 +140,6 @@ export default async function InventoryOverviewPage() {
             )
           })}
         </ul>
-      </section>
-
-      <section aria-labelledby="orders-heading">
-        <div className="mb-3 flex items-center justify-between">
-          <h2 id="orders-heading" className="text-lg font-semibold text-foreground">
-            Orders in progress
-          </h2>
-          <Button asChild variant="ghost" size="sm">
-            <Link href="/admin/inventory/orders">All orders</Link>
-          </Button>
-        </div>
-        {orders.length === 0 ? (
-          <p className="rounded-lg border border-dashed border-border p-6 text-center text-sm text-muted-foreground">
-            No open orders. Submitting a count creates one.
-          </p>
-        ) : (
-          <div className="overflow-x-auto rounded-lg border border-border bg-card">
-            <Table>
-              <TableHeader>
-                <TableRow>
-                  <TableHead>Order</TableHead>
-                  <TableHead>Location</TableHead>
-                  <TableHead>Created</TableHead>
-                  <TableHead>Progress</TableHead>
-                  <TableHead>Status</TableHead>
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {orders.map((order) => {
-                  const lines = order.purchase_order_lines
-                  const ordered = lines.filter((l) => l.ordered_qty !== null).length
-                  const toReceive = lines.filter((l) => (l.ordered_qty ?? 0) > 0)
-                  const received = toReceive.filter((l) => l.received_at).length
-                  return (
-                    <TableRow key={order.id}>
-                      <TableCell>
-                        <Link href={`/admin/inventory/orders/${order.id}`} className="font-medium text-foreground underline-offset-4 hover:underline">
-                          #{order.order_number}
-                        </Link>
-                      </TableCell>
-                      <TableCell>{locationName.get(order.location_id) ?? "—"}</TableCell>
-                      <TableCell className="whitespace-nowrap">{formatDateTime(order.created_at)}</TableCell>
-                      <TableCell className="whitespace-nowrap tabular-nums text-muted-foreground">
-                        {order.status === "open"
-                          ? `${ordered}/${lines.length} recorded`
-                          : `${received}/${toReceive.length} received`}
-                      </TableCell>
-                      <TableCell>
-                        <OrderStatusBadge status={order.status} />
-                      </TableCell>
-                    </TableRow>
-                  )
-                })}
-              </TableBody>
-            </Table>
-          </div>
-        )}
       </section>
     </AdminShell>
   )
