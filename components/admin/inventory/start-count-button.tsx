@@ -13,15 +13,15 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog"
-import { startCountV2 } from "@/app/admin/inventory/count-actions"
-import { startRoutineCount } from "@/app/admin/inventory/routine-actions"
+import { startChecklistCount } from "@/app/admin/inventory/routine-actions"
 import { formatCountDate } from "@/lib/inventory/format"
 import { cn } from "@/lib/utils"
 
 export interface StartableChecklist {
-  runId: string
+  checklistId: string
   name: string
-  dueOn: string
+  scope: string
+  dueOn: string | null
   overdue: boolean
 }
 
@@ -32,10 +32,8 @@ export interface StartableLocation {
   checklists: StartableChecklist[]
 }
 
-const FULL_COUNT = "full"
-
 function defaultChecklist(location: StartableLocation | undefined) {
-  return location?.checklists[0]?.runId ?? FULL_COUNT
+  return location?.checklists[0]?.checklistId ?? null
 }
 
 const optionClass = (active: boolean) =>
@@ -48,7 +46,7 @@ export function StartInventoryButton({ locations }: { locations: StartableLocati
   const router = useRouter()
   const [open, setOpen] = useState(false)
   const [selected, setSelected] = useState<number | null>(locations.length === 1 ? locations[0].id : null)
-  const [checklist, setChecklist] = useState<string>(() =>
+  const [checklist, setChecklist] = useState<string | null>(() =>
     defaultChecklist(locations.length === 1 ? locations[0] : undefined),
   )
   const [pending, startTransition] = useTransition()
@@ -66,11 +64,9 @@ export function StartInventoryButton({ locations }: { locations: StartableLocati
       router.push(`/admin/inventory/counts/${choice.draftId}`)
       return
     }
+    if (!checklist) return
     startTransition(async () => {
-      const result =
-        checklist === FULL_COUNT
-          ? await startCountV2({ locationId: choice.id })
-          : await startRoutineCount({ runId: checklist, locationId: choice.id })
+      const result = await startChecklistCount({ checklistId: checklist, locationId: choice.id })
       if (!result?.ok || !result.id) {
         toast.error(result?.error ?? "Could not start the inventory.")
         return
@@ -118,50 +114,39 @@ export function StartInventoryButton({ locations }: { locations: StartableLocati
                 {choice.name} already has a count in progress. You&apos;ll pick up where it left off.
               </p>
             ) : choice ? (
-              <fieldset className="flex flex-col gap-2">
+              <fieldset className="flex max-h-80 flex-col gap-2 overflow-y-auto">
                 <legend className="mb-2 text-sm font-medium text-foreground">Checklist</legend>
                 {choice.checklists.length === 0 ? (
                   <p className="text-sm leading-relaxed text-muted-foreground">
-                    No count checklists are due for {choice.name}.
+                    No count checklists yet. Add one in Inventory setup.
                   </p>
                 ) : null}
                 {choice.checklists.map((c) => (
-                  <label key={c.runId} className={optionClass(checklist === c.runId)}>
-                    <span className="flex items-center gap-3">
+                  <label key={c.checklistId} className={optionClass(checklist === c.checklistId)}>
+                    <span className="flex min-w-0 items-center gap-3">
                       <input
                         type="radio"
                         name="checklist"
-                        value={c.runId}
-                        checked={checklist === c.runId}
-                        onChange={() => setChecklist(c.runId)}
-                        className="h-4 w-4 accent-primary"
+                        value={c.checklistId}
+                        checked={checklist === c.checklistId}
+                        onChange={() => setChecklist(c.checklistId)}
+                        className="h-4 w-4 shrink-0 accent-primary"
                       />
-                      <span className="flex flex-col">
+                      <span className="flex min-w-0 flex-col">
                         <span className="font-medium text-foreground">{c.name}</span>
-                        <span className="text-xs text-muted-foreground">Due {formatCountDate(c.dueOn)}</span>
+                        <span className="truncate text-xs text-muted-foreground">
+                          {c.dueOn ? `Due ${formatCountDate(c.dueOn)} · ` : ""}
+                          {c.scope}
+                        </span>
                       </span>
                     </span>
-                    {c.overdue ? <span className="text-xs font-medium text-destructive">Overdue</span> : null}
+                    {c.overdue ? (
+                      <span className="shrink-0 text-xs font-medium text-destructive">Overdue</span>
+                    ) : c.dueOn ? (
+                      <span className="shrink-0 text-xs font-medium text-primary">Due</span>
+                    ) : null}
                   </label>
                 ))}
-                <label className={optionClass(checklist === FULL_COUNT)}>
-                  <span className="flex items-center gap-3">
-                    <input
-                      type="radio"
-                      name="checklist"
-                      value={FULL_COUNT}
-                      checked={checklist === FULL_COUNT}
-                      onChange={() => setChecklist(FULL_COUNT)}
-                      className="h-4 w-4 accent-primary"
-                    />
-                    <span className="flex flex-col">
-                      <span className="font-medium text-foreground">Full count</span>
-                      <span className="text-xs text-muted-foreground">
-                        Every stocked item at this location, in all categories
-                      </span>
-                    </span>
-                  </span>
-                </label>
               </fieldset>
             ) : null}
 
@@ -169,7 +154,7 @@ export function StartInventoryButton({ locations }: { locations: StartableLocati
               <Button type="button" variant="outline" onClick={() => setOpen(false)}>
                 Cancel
               </Button>
-              <Button type="submit" disabled={!choice || pending}>
+              <Button type="submit" disabled={!choice || pending || (!choice.draftId && !checklist)}>
                 {pending ? "Preparing…" : choice?.draftId ? "Continue count" : "Start inventory"}
               </Button>
             </DialogFooter>

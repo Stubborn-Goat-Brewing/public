@@ -2,7 +2,24 @@ export const ROUTINE_TYPES = ["check", "count"] as const
 export type RoutineType = (typeof ROUTINE_TYPES)[number]
 export const ROUTINE_TYPE_LABELS: Record<RoutineType, string> = {
   check: "Quick check (OK / low / out)",
-  count: "Full count",
+  count: "Count (quantities)",
+}
+
+export type AssignMode = "none" | "person" | "role"
+
+export interface RoleOption {
+  key: string
+  name: string
+}
+
+export function addDaysIso(iso: string, days: number) {
+  const [y, m, d] = iso.split("-").map(Number)
+  return new Date(Date.UTC(y, m - 1, d + days)).toISOString().slice(0, 10)
+}
+
+/** Overdue once the grace window has passed, or once a newer run of the same schedule exists. */
+export function isRunOverdue(dueOn: string, graceDays: number, today: string, latestDue?: string) {
+  return addDaysIso(dueOn, graceDays) < today || (latestDue !== undefined && dueOn < latestDue)
 }
 
 export const CHECK_STATUSES = ["ok", "low", "out", "issue"] as const

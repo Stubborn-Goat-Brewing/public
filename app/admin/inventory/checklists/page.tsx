@@ -7,6 +7,7 @@ import { RoutineRunList, type RunCard } from "@/components/admin/inventory/routi
 import { Button } from "@/components/ui/button"
 import {
   describeSchedule,
+  isRunOverdue,
   staffName,
   todayInBarTz,
   type RoutineSchedule,
@@ -28,7 +29,17 @@ interface RunRow {
   count_id: string | null
   skipped_at: string | null
   assignee_id: string | null
-  routine: (RoutineSchedule & { id: string; name: string; routine_type: "check" | "count"; location_id: number; is_active: boolean }) | null
+  routine:
+    | (RoutineSchedule & {
+        id: string
+        name: string
+        routine_type: "check" | "count"
+        location_id: number
+        is_active: boolean
+        grace_days: number
+        assignee_role_key: string | null
+      })
+    | null
   count: { status: string } | null
 }
 
@@ -44,19 +55,21 @@ export default async function ChecklistsPage() {
   if (canRun) await Promise.all(sites.map((s) => supabase.rpc("ensure_routine_runs", { p_location_id: s.id })))
 
   const since = new Date(Date.now() - 45 * 86_400_000).toISOString().slice(0, 10)
-  const [{ data: runs }, { data: staffRows }] = await Promise.all([
+  const [{ data: runs }, { data: staffRows }, { data: roleRows }] = await Promise.all([
     supabase
       .from("routine_runs")
       .select(
-        "id, due_on, completed_at, completed_by_email, count_id, skipped_at, assignee_id, routine:count_routines(id, name, routine_type, frequency, weekday, month_day, location_id, is_active), count:inventory_counts!routine_runs_count_id_fkey(status)",
+        "id, due_on, completed_at, completed_by_email, count_id, skipped_at, assignee_id, routine:count_routines(id, name, routine_type, frequency, weekday, month_day, location_id, is_active, grace_days, assignee_role_key), count:inventory_counts!routine_runs_count_id_fkey(status)",
       )
       .gte("due_on", since)
       .order("due_on", { ascending: false })
       .limit(500),
     supabase.rpc("assignable_staff"),
+    supabase.from("staff_roles").select("key, name"),
   ])
   const staff = (staffRows ?? []) as StaffOption[]
   const staffById = new Map(staff.map((s) => [s.user_id, staffName(s)]))
+  const roleByKey = new Map((roleRows ?? []).map((r) => [r.key as string, r.name as string]))
 
   const rows = ((runs ?? []) as unknown as RunRow[]).filter((r) => r.routine && !r.skipped_at)
   const latestDue = new Map<string, string>()
@@ -68,7 +81,7 @@ export default async function ChecklistsPage() {
 
   const toCard = (r: RunRow): RunCard => {
     const routine = r.routine!
-    const overdue = !r.completed_at && r.due_on < latestDue.get(routine.id)!
+    const overdue = !r.completed_at && isRunOverdue(r.due_on, routine.grace_days, today, latestDue.get(routine.id))
     return {
       id: r.id,
       name: routine.name,
@@ -83,6 +96,7 @@ export default async function ChecklistsPage() {
       locationId: routine.location_id,
       assigneeId: r.assignee_id,
       assigneeName: r.assignee_id ? (staffById.get(r.assignee_id) ?? "Former staff member") : null,
+      roleName: routine.assignee_role_key ? (roleByKey.get(routine.assignee_role_key) ?? null) : null,
     }
   }
 
@@ -94,7 +108,7 @@ export default async function ChecklistsPage() {
         actions={
           canManage ? (
             <Button asChild variant="outline" size="sm">
-              <Link href="/admin/inventory/setup#routines">Edit routines</Link>
+              <Link href="/admin/inventory/setup#routines">Edit schedules</Link>
             </Button>
           ) : null
         }
@@ -123,7 +137,7 @@ export default async function ChecklistsPage() {
                 viewerId={userId}
                 emptyHint={
                   canManage
-                    ? "Nothing due. Add routines in Setup to schedule checks and counts."
+                    ? "Nothing due. Add schedules in Setup to put checklists on a calendar."
                     : "Nothing due right now."
                 }
               />

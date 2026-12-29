@@ -9,6 +9,8 @@ import { StartInventoryButton, type StartableChecklist } from "@/components/admi
 import { hasAny } from "@/lib/admin/permissions"
 import { Button } from "@/components/ui/button"
 import { formatCountDate } from "@/lib/inventory/format"
+import { describeChecklistScope, type SetupChecklist } from "@/components/admin/inventory/setup-checklists"
+import { isRunOverdue, todayInBarTz } from "@/lib/inventory/routines"
 
 export const metadata = {
   title: "Inventory | Admin",
@@ -35,32 +37,62 @@ interface CountSummary {
 interface RunRow {
   id: string
   due_on: string
-  routine: { id: string; name: string; routine_type: "check" | "count"; location_id: number; is_active: boolean } | null
+  count_id: string | null
+  routine: {
+    id: string
+    checklist_id: string | null
+    routine_type: "check" | "count"
+    location_id: number
+    grace_days: number
+    is_active: boolean
+  } | null
 }
 
-/** Open count runs per location, overdue first. A run is overdue once a newer run of the same routine exists. */
-function openCountChecklists(runs: RunRow[]) {
-  const counts = runs.filter((r) => r.routine?.routine_type === "count" && r.routine.is_active)
-  const latestDue = new Map<string, string>()
-  for (const r of counts) {
-    const prev = latestDue.get(r.routine!.id)
-    if (!prev || prev < r.due_on) latestDue.set(r.routine!.id, r.due_on)
+type ChecklistRow = SetupChecklist & { sort_order: number }
+
+/** Every count checklist for a location; ones with an open scheduled run there come first, overdue before due. */
+function startableChecklists(
+  locationId: number,
+  checklists: ChecklistRow[],
+  runs: RunRow[],
+  categoryName: Map<number, string>,
+  today: string,
+): StartableChecklist[] {
+  const due = new Map<string, { dueOn: string; overdue: boolean }>()
+  const open = runs.filter(
+    (r) => r.routine?.is_active && r.routine.location_id === locationId && r.routine.checklist_id && !r.count_id,
+  )
+  const latest = new Map<string, string>()
+  for (const r of open) {
+    const prev = latest.get(r.routine!.id)
+    if (!prev || prev < r.due_on) latest.set(r.routine!.id, r.due_on)
   }
-  const byLocation = new Map<number, StartableChecklist[]>()
-  for (const r of counts) {
-    const list = byLocation.get(r.routine!.location_id) ?? []
-    list.push({
-      runId: r.id,
-      name: r.routine!.name,
-      dueOn: r.due_on,
-      overdue: r.due_on < latestDue.get(r.routine!.id)!,
-    })
-    byLocation.set(r.routine!.location_id, list)
+  for (const r of open) {
+    if (r.due_on > today) continue
+    const overdue = isRunOverdue(r.due_on, r.routine!.grace_days, today, latest.get(r.routine!.id))
+    const key = r.routine!.checklist_id!
+    const prev = due.get(key)
+    if (!prev || (overdue && !prev.overdue) || (overdue === prev.overdue && r.due_on < prev.dueOn)) {
+      due.set(key, { dueOn: r.due_on, overdue })
+    }
   }
-  for (const list of byLocation.values()) {
-    list.sort((a, b) => Number(b.overdue) - Number(a.overdue) || a.dueOn.localeCompare(b.dueOn))
-  }
-  return byLocation
+  return checklists
+    .map((c) => ({
+      checklistId: c.id,
+      name: c.name,
+      scope: describeChecklistScope(c, categoryName),
+      dueOn: due.get(c.id)?.dueOn ?? null,
+      overdue: due.get(c.id)?.overdue ?? false,
+      sortOrder: c.sort_order,
+    }))
+    .sort(
+      (a, b) =>
+        Number(b.overdue) - Number(a.overdue) ||
+        Number(!!b.dueOn) - Number(!!a.dueOn) ||
+        a.sortOrder - b.sortOrder ||
+        a.name.localeCompare(b.name),
+    )
+    .map(({ sortOrder: _s, ...c }) => c)
 }
 
 export default async function InventoryOverviewPage() {
@@ -75,7 +107,7 @@ export default async function InventoryOverviewPage() {
     )
   }
 
-  const [locationsRes, draftsRes, recentRes, runsRes] = await Promise.all([
+  const [locationsRes, draftsRes, recentRes, runsRes, checklistsRes, categoriesRes] = await Promise.all([
     supabase.from("locations").select("id, name").eq("is_active", true).order("sort_order"),
     supabase
       .from("inventory_counts")
@@ -90,13 +122,22 @@ export default async function InventoryOverviewPage() {
       .limit(50),
     supabase
       .from("routine_runs")
-      .select("id, due_on, completed_at, skipped_at, routine:count_routines(id, name, routine_type, location_id, is_active)")
+      .select("id, due_on, count_id, routine:count_routines(id, checklist_id, routine_type, location_id, grace_days, is_active)")
       .is("completed_at", null)
       .is("skipped_at", null)
       .order("due_on", { ascending: true })
       .limit(200),
+    supabase
+      .from("inventory_checklists")
+      .select("id, name, checklist_type, category_ids, include_perishables, include_stations, critical_only, is_active, sort_order")
+      .eq("is_active", true)
+      .eq("checklist_type", "count"),
+    supabase.from("inventory_categories").select("id, name"),
   ])
-  const checklistsByLocation = openCountChecklists((runsRes.data ?? []) as unknown as RunRow[])
+  const runs = (runsRes.data ?? []) as unknown as RunRow[]
+  const countChecklists = (checklistsRes.data ?? []) as ChecklistRow[]
+  const categoryName = new Map((categoriesRes.data ?? []).map((c) => [c.id as number, c.name as string]))
+  const today = todayInBarTz()
 
   const locations = (locationsRes.data ?? []) as LocationRow[]
   const drafts = (draftsRes.data ?? []) as CountSummary[]
@@ -115,7 +156,7 @@ export default async function InventoryOverviewPage() {
               id: l.id,
               name: l.name,
               draftId: drafts.find((d) => d.location_id === l.id)?.id ?? null,
-              checklists: checklistsByLocation.get(l.id) ?? [],
+              checklists: startableChecklists(l.id, countChecklists, runs, categoryName, today),
             }))}
           />
         }
