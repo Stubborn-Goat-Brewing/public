@@ -105,7 +105,7 @@ export default async function ChecklistRunPage({ params }: { params: Promise<{ r
               id={run.id}
               description={
                 done
-                  ? "This checklist and its results will be removed. If it was for the current period, a fresh one will appear on the Checklists screen. This cannot be undone."
+                  ? "This checklist and its results will be removed. If it was for the current period, a fresh one will appear on the Calendar. This cannot be undone."
                   : "This checklist will be removed and won't come back for this period. The routine keeps its schedule."
               }
             />

@@ -52,7 +52,7 @@ export const ADMIN_WORKFLOWS: AdminWorkflow[] = [
       { href: "/admin/inventory", label: "Overview", exact: true, permission: INVENTORY_VIEW },
       { href: "/admin/inventory/stock", label: "Stock", permission: INVENTORY_VIEW },
       { href: "/admin/inventory/counts", label: "Counts", permission: COUNTS_VIEW },
-      { href: "/admin/inventory/checklists", label: "Checklists", permission: COUNTS_VIEW },
+      { href: "/admin/inventory/checklists", label: "Calendar", permission: COUNTS_VIEW },
       { href: "/admin/inventory/products", label: "Products", permission: ["inventory.manage"] },
       { href: "/admin/inventory/setup", label: "Setup", permission: ["inventory.manage"] },
     ],

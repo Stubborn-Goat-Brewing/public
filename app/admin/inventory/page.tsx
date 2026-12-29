@@ -100,7 +100,7 @@ export default async function InventoryOverviewPage() {
 
   const canCount = hasAny(permissions, "inventory.count")
   const { data: activeLocations } = await supabase.from("locations").select("id").eq("is_active", true)
-  // Creates this period's checklist runs; idempotent, matching the Checklists page.
+  // Creates this period's checklist runs; idempotent, matching the Calendar page.
   if (canCount) {
     await Promise.all(
       (activeLocations ?? []).map((l) => supabase.rpc("ensure_routine_runs", { p_location_id: l.id })),
