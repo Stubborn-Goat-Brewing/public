@@ -4,7 +4,6 @@ import { loadStaffNames } from "@/lib/admin/staff-names"
 import { AdminShell } from "@/components/admin/admin-shell"
 import { InventoryHeader } from "@/components/admin/inventory/inventory-subnav"
 import { CountStatusBadge } from "@/components/admin/inventory/status-badge"
-import { Button } from "@/components/ui/button"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
 import { formatCountDate, formatDateTime, type CountStatus } from "@/lib/inventory/format"
 import { cn } from "@/lib/utils"
@@ -32,7 +31,7 @@ export default async function CountsPage({
 }: {
   searchParams: Promise<{ location?: string }>
 }) {
-  const { email, supabase, permissions } = await requireAdmin(["inventory.count", "inventory.manage"])
+  const { email, supabase } = await requireAdmin(["inventory.count", "inventory.manage"])
   const { location } = await searchParams
   const locationId = location ? Number(location) : null
 
@@ -61,21 +60,6 @@ export default async function CountsPage({
       <InventoryHeader
         title="Inventory counts"
         description="Every point-in-time count, newest first."
-        actions={
-          permissions.includes("orders.manage") ? (
-            <Button asChild variant="outline">
-              <Link
-                href={
-                  locationId && Number.isInteger(locationId)
-                    ? `/admin/inventory/orders/suggestions?location=${locationId}`
-                    : "/admin/inventory/orders/suggestions"
-                }
-              >
-                Build order from latest count
-              </Link>
-            </Button>
-          ) : null
-        }
       />
 
       <div className="mb-4 flex flex-wrap gap-2" role="group" aria-label="Filter by location">
