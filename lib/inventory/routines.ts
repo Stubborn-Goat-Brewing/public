@@ -17,6 +17,31 @@ export function addDaysIso(iso: string, days: number) {
   return new Date(Date.UTC(y, m - 1, d + days)).toISOString().slice(0, 10)
 }
 
+/** The Monday on or before `iso`. */
+export function weekStartIso(iso: string) {
+  const [y, m, d] = iso.split("-").map(Number)
+  const dow = new Date(Date.UTC(y, m - 1, d)).getUTCDay()
+  return addDaysIso(iso, -((dow + 6) % 7))
+}
+
+export function isIsoDate(value: unknown): value is string {
+  if (typeof value !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return false
+  const [y, m, d] = value.split("-").map(Number)
+  const date = new Date(Date.UTC(y, m - 1, d))
+  return date.getUTCFullYear() === y && date.getUTCMonth() === m - 1 && date.getUTCDate() === d
+}
+
+/** Whether a schedule falls on the given date. */
+export function isScheduledOn(r: RoutineSchedule, iso: string) {
+  const [y, m, d] = iso.split("-").map(Number)
+  const day = new Date(Date.UTC(y, m - 1, d))
+  return (
+    r.frequency === "daily" ||
+    (r.frequency === "weekly" && day.getUTCDay() === (r.weekday ?? 1)) ||
+    (r.frequency === "monthly" && day.getUTCDate() === (r.month_day ?? 1))
+  )
+}
+
 /** Overdue once the grace window has passed, or once a newer run of the same schedule exists. */
 export function isRunOverdue(dueOn: string, graceDays: number, today: string, latestDue?: string) {
   return addDaysIso(dueOn, graceDays) < today || (latestDue !== undefined && dueOn < latestDue)
