@@ -1,6 +1,7 @@
 import type { requireAdmin } from "@/lib/admin/guard"
 import { CountSheetV2, type CountLineV2, type CountV2 } from "@/components/admin/inventory/count-sheet-v2"
 import { isBaseUnit, type CountEntry, type CountMethod } from "@/lib/inventory/units"
+import { loadVarianceReport } from "@/lib/inventory/variance"
 
 interface UnitRow {
   id: string
@@ -53,7 +54,7 @@ export async function CountV2Page({
   viewerEmail: string
   canAdjust: boolean
 }) {
-  const [{ data: lines, error }, { data: categories }] = await Promise.all([
+  const [{ data: lines, error }, { data: categories }, report] = await Promise.all([
     supabase
       .from("inventory_count_lines")
       .select(
@@ -62,6 +63,7 @@ export async function CountV2Page({
       .eq("count_id", countId)
       .order("sort_order"),
     supabase.from("inventory_categories").select("id, name").order("name"),
+    count.status === "submitted" ? loadVarianceReport(supabase, countId) : Promise.resolve(null),
   ])
 
   if (error) {
@@ -116,6 +118,7 @@ export async function CountV2Page({
       categories={(categories ?? []) as { id: number; name: string }[]}
       canAdjust={canAdjust}
       viewerEmail={viewerEmail}
+      report={report}
     />
   )
 }

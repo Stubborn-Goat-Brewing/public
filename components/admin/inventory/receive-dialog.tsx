@@ -38,6 +38,11 @@ interface Row {
   perishable: boolean
 }
 
+function toLocalInput(d: Date) {
+  const pad = (n: number) => String(n).padStart(2, "0")
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`
+}
+
 const BASE_UNIT = "base"
 const NO_AREA = "none"
 const NO_LINE = "none"
@@ -85,6 +90,7 @@ export function ReceiveDialog({
   const [isPending, startTransition] = useTransition()
   const [rows, setRows] = useState<Row[]>(() => initialRows(lines))
   const [notes, setNotes] = useState("")
+  const [arrivedAt, setArrivedAt] = useState(() => toLocalInput(new Date()))
   const [key, setKey] = useState(() => crypto.randomUUID())
   const productById = new Map(products.map((p) => [p.id, p]))
   const lineById = new Map(lines.map((l) => [l.id, l]))
@@ -92,6 +98,7 @@ export function ReceiveDialog({
   function reset() {
     setRows(initialRows(lines))
     setNotes("")
+    setArrivedAt(toLocalInput(new Date()))
     setKey(crypto.randomUUID())
   }
 
@@ -153,8 +160,17 @@ export function ReceiveDialog({
       })
     }
     if (payload.length === 0) return toast.error("Enter at least one received quantity.")
+    const arrived = new Date(arrivedAt)
+    if (Number.isNaN(arrived.getTime())) return toast.error("Enter when the delivery arrived.")
+    if (arrived.getTime() > Date.now() + 5 * 60_000) return toast.error("Arrival time can't be in the future.")
     startTransition(async () => {
-      const result = await recordReceipt({ poId, idempotencyKey: key, notes, lines: payload })
+      const result = await recordReceipt({
+        poId,
+        idempotencyKey: key,
+        notes,
+        receivedAt: arrived.toISOString(),
+        lines: payload,
+      })
       if (!result.ok) return void toast.error(result.error ?? "Could not record the receipt.")
       toast.success("Receipt recorded")
       setOpen(false)
@@ -350,6 +366,24 @@ export function ReceiveDialog({
             <Plus className="size-4" aria-hidden="true" />
             Add extra or substitute item
           </Button>
+
+          <div className="flex flex-col gap-1.5">
+            <Label htmlFor="receipt-arrived">Arrived</Label>
+            <Input
+              id="receipt-arrived"
+              type="datetime-local"
+              required
+              value={arrivedAt}
+              max={toLocalInput(new Date())}
+              onChange={(e) => setArrivedAt(e.target.value)}
+              className="sm:max-w-64"
+              aria-describedby="receipt-arrived-help"
+            />
+            <p id="receipt-arrived-help" className="text-xs leading-relaxed text-muted-foreground">
+              When it actually came in. If it arrived before a count, the count already includes it and stock won&apos;t
+              double up.
+            </p>
+          </div>
 
           <div className="flex flex-col gap-1.5">
             <Label htmlFor="receipt-notes">Notes</Label>

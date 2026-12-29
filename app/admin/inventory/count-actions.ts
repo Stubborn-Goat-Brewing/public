@@ -1,6 +1,8 @@
 "use server"
 
 import { revalidatePath } from "next/cache"
+import { after } from "next/server"
+import { notifyCountFinalized } from "@/lib/inventory/notifications"
 import { z } from "zod"
 import { getAdminSession } from "@/lib/admin/guard"
 import { hasAny } from "@/lib/admin/permissions"
@@ -175,6 +177,7 @@ export async function finalizeCountV2(input: unknown): Promise<Result & { adjust
   })
   if (error) return { ok: false, error: error.message }
   revalidate(parsed.data.countId)
+  after(() => notifyCountFinalized(session.supabase, parsed.data.countId))
   return { ok: true, adjustments: (data as { adjustments: number } | null)?.adjustments ?? 0 }
 }
 

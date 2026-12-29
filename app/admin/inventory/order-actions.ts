@@ -101,6 +101,13 @@ const receiptSchema = z.object({
   poId: uuid,
   idempotencyKey: uuid,
   notes: optionalText(1000),
+  receivedAt: z
+    .string()
+    .datetime({ offset: true })
+    .refine((v) => new Date(v).getTime() <= Date.now() + 5 * 60_000, "Arrival time can't be in the future.")
+    .refine((v) => new Date(v).getTime() >= Date.now() - 60 * 86_400_000, "Arrival time must be within the last 60 days.")
+    .nullable()
+    .optional(),
   lines: z
     .array(
       z.object({
@@ -130,6 +137,7 @@ export async function recordReceipt(input: unknown) {
     p_po_id: v.poId,
     p_idempotency_key: v.idempotencyKey,
     p_notes: v.notes,
+    p_received_at: v.receivedAt ?? null,
     p_lines: v.lines.map((l) => ({
       line_id: l.lineId,
       product_id: l.productId,
