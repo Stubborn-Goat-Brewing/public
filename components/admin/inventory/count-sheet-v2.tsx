@@ -19,13 +19,8 @@ import {
 } from "@/components/ui/dialog"
 import { CountStatusBadge } from "./status-badge"
 import { CountEntryForm, type EntryItem } from "./count-entry"
-import {
-  finalizeCountV2,
-  getCountReview,
-  saveCountLineV2,
-  setCountCutoff,
-  type ReviewRow,
-} from "@/app/admin/inventory/count-actions"
+import { VarianceReport, type VarianceRow } from "./variance-report"
+import { finalizeCountV2, saveCountLineV2, setCountCutoff } from "@/app/admin/inventory/count-actions"
 import { formatDateTime, type CountStatus } from "@/lib/inventory/format"
 import { formatBase, type CountEntry } from "@/lib/inventory/units"
 import { cn } from "@/lib/utils"
@@ -74,8 +69,10 @@ export function CountSheetV2(props: {
   categories: { id: number; name: string }[]
   canAdjust: boolean
   viewerEmail: string
+  report?: VarianceRow[] | null
 }) {
-  if (props.count.status === "submitted") return <FinalizedCount count={props.count} lines={props.lines} />
+  if (props.count.status === "submitted")
+    return <FinalizedCount count={props.count} lines={props.lines} report={props.report ?? null} />
   return <DraftCountV2 {...props} />
 }
 
@@ -83,7 +80,6 @@ function DraftCountV2({
   count,
   lines,
   categories,
-  canAdjust,
   viewerEmail,
 }: {
   count: CountV2
@@ -104,19 +100,7 @@ function DraftCountV2({
   const [category, setCategory] = useState("")
   const [uncountedOnly, setUncountedOnly] = useState(false)
   const [cutoffOpen, setCutoffOpen] = useState(false)
-  const [review, setReview] = useState<ReviewRow[] | null>(null)
-  const [loadingReview, startReview] = useTransition()
-
-  function openReview() {
-    startReview(async () => {
-      const result = await getCountReview(count.id)
-      if (!result.ok) {
-        toast.error(result.error ?? "Could not load the review.")
-        return
-      }
-      setReview(result.rows ?? [])
-    })
-  }
+  const [reviewOpen, setReviewOpen] = useState(false)
 
   const counted = lines.filter((l) => state[l.id]?.qty_base !== null).length
 
@@ -192,8 +176,8 @@ function DraftCountV2({
               />
             </div>
           </div>
-          <Button onClick={openReview} disabled={counted === 0 || savingId !== null || loadingReview}>
-            {loadingReview ? "Checking…" : "Review"}
+          <Button onClick={() => setReviewOpen(true)} disabled={counted === 0 || savingId !== null}>
+            Review &amp; submit
           </Button>
         </div>
         <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
@@ -301,15 +285,8 @@ function DraftCountV2({
       )}
 
       <CutoffDialog count={count} open={cutoffOpen} onOpenChange={setCutoffOpen} />
-      {review ? (
-        <ReviewDialog
-          count={count}
-          lines={lines}
-          rows={review}
-          state={state}
-          canAdjust={canAdjust}
-          onClose={() => setReview(null)}
-        />
+      {reviewOpen ? (
+        <ReviewDialog count={count} lines={lines} state={state} onClose={() => setReviewOpen(false)} />
       ) : null}
     </div>
   )
@@ -387,28 +364,20 @@ function CutoffDialog({
 function ReviewDialog({
   count,
   lines,
-  rows,
   state,
-  canAdjust,
   onClose,
 }: {
   count: CountV2
   lines: CountLineV2[]
-  rows: ReviewRow[]
   state: Record<string, LineState>
-  canAdjust: boolean
   onClose: () => void
 }) {
   const router = useRouter()
   const [note, setNote] = useState("")
   const [pending, startTransition] = useTransition()
 
-  const byProduct = new Map(lines.map((l) => [l.product_id, l]))
   const uncounted = lines.filter((l) => state[l.id]?.qty_base === null)
   const uncountedAreas = [...new Set(uncounted.map((l) => l.area_name))]
-  const flagged = rows.filter((r) => r.flagged)
-  const blocked = flagged.length > 0 && !canAdjust
-  const needsNote = flagged.length > 0 && note.trim() === ""
 
   function finalize() {
     startTransition(async () => {
@@ -419,8 +388,8 @@ function ReviewDialog({
       }
       toast.success(
         result.adjustments
-          ? `Count finalized. ${result.adjustments} stock adjustment${result.adjustments === 1 ? "" : "s"} recorded.`
-          : "Count finalized. Stock already matched.",
+          ? `Count submitted. ${result.adjustments} stock adjustment${result.adjustments === 1 ? "" : "s"} recorded.`
+          : "Count submitted. Stock already matched.",
       )
       onClose()
       router.refresh()
@@ -431,10 +400,10 @@ function ReviewDialog({
     <Dialog open onOpenChange={(open) => !open && onClose()}>
       <DialogContent className="max-h-[90dvh] overflow-y-auto sm:max-w-lg">
         <DialogHeader>
-          <DialogTitle>Review count</DialogTitle>
+          <DialogTitle>Review and submit</DialogTitle>
           <DialogDescription>
-            Finalizing sets stock to what you counted as of {formatDateTime(count.cutoff_at)}. Lines you didn&apos;t count
-            are left alone, not set to zero.
+            Submitting sets stock to what you counted as of {formatDateTime(count.cutoff_at)}. Lines you didn&apos;t count
+            are left alone, not set to zero. A manager reviews any large differences afterward.
           </DialogDescription>
         </DialogHeader>
 
@@ -445,41 +414,12 @@ function ReviewDialog({
             </p>
             <p className="mt-1 leading-relaxed text-muted-foreground">In {uncountedAreas.join(", ")}</p>
           </div>
-        ) : null}
-
-        {flagged.length === 0 ? (
-          <p className="text-sm text-muted-foreground">No large differences from expected stock.</p>
         ) : (
-          <div className="flex flex-col gap-2">
-            <p className="flex items-center gap-2 text-sm font-medium text-foreground">
-              <AlertTriangle className="h-4 w-4 text-destructive" aria-hidden="true" />
-              {flagged.length} large difference{flagged.length === 1 ? "" : "s"}
-            </p>
-            <ul className="max-h-64 divide-y divide-border overflow-y-auto rounded-md border border-border text-sm">
-              {flagged.map((r) => {
-                const line = byProduct.get(r.product_id)
-                if (!line) return null
-                return (
-                  <li key={r.product_id} className="flex flex-col gap-0.5 px-3 py-2">
-                    <span className="font-medium text-foreground">{line.name}</span>
-                    <span className="tabular-nums text-muted-foreground">
-                      Counted {formatBase(r.counted ?? 0, line.item)} · expected {formatBase(r.expected ?? 0, line.item)} ·{" "}
-                      <span className={cn((r.variance ?? 0) < 0 ? "text-destructive" : "text-foreground")}>
-                        {(r.variance ?? 0) > 0 ? "+" : ""}
-                        {formatBase(r.variance ?? 0, line.item)}
-                      </span>
-                    </span>
-                  </li>
-                )
-              })}
-            </ul>
-          </div>
+          <p className="text-sm text-muted-foreground">Every line is counted.</p>
         )}
 
         <div className="flex flex-col gap-2">
-          <Label htmlFor="finalize-note">
-            Note{flagged.length > 0 ? " (required for flagged differences)" : " (optional)"}
-          </Label>
+          <Label htmlFor="finalize-note">Note (optional)</Label>
           <Textarea
             id="finalize-note"
             rows={3}
@@ -490,18 +430,12 @@ function ReviewDialog({
           />
         </div>
 
-        {blocked ? (
-          <p role="alert" className="text-sm leading-relaxed text-destructive">
-            An inventory manager needs to finalize a count with large differences. Your counts are saved.
-          </p>
-        ) : null}
-
         <DialogFooter>
           <Button variant="outline" onClick={onClose}>
             Keep counting
           </Button>
-          <Button onClick={finalize} disabled={pending || blocked || needsNote}>
-            {pending ? "Finalizing…" : "Finalize count"}
+          <Button onClick={finalize} disabled={pending}>
+            {pending ? "Submitting…" : "Submit count"}
           </Button>
         </DialogFooter>
       </DialogContent>
@@ -509,7 +443,16 @@ function ReviewDialog({
   )
 }
 
-function FinalizedCount({ count, lines }: { count: CountV2; lines: CountLineV2[] }) {
+function FinalizedCount({
+  count,
+  lines,
+  report,
+}: {
+  count: CountV2
+  lines: CountLineV2[]
+  report: VarianceRow[] | null
+}) {
+  const items = new Map(lines.map((l) => [l.product_id, l.item]))
   const flaggedCount = lines.filter((l) => l.flag === "variance").length
   const notCounted = lines.filter((l) => l.flag === "not_counted").length
   return (
@@ -530,6 +473,8 @@ function FinalizedCount({ count, lines }: { count: CountV2; lines: CountLineV2[]
         </p>
         {count.notes ? <p className="mt-2 text-sm leading-relaxed text-foreground">{count.notes}</p> : null}
       </div>
+
+      {report ? <VarianceReport rows={report} items={items} /> : null}
 
       {groupByArea(lines).map(([area, items]) => (
         <section key={area} aria-label={area}>

@@ -4,6 +4,7 @@ import { headers } from "next/headers"
 import { Resend } from "resend"
 import type { SupabaseClient } from "@supabase/supabase-js"
 import { notReceivedLabel } from "@/lib/inventory/format"
+import { loadVarianceReport } from "@/lib/inventory/variance"
 
 const OPERATIONS_EMAIL = "operations@stubborngoatbrewing.com"
 
@@ -348,6 +349,60 @@ export async function notifyCountSubmitted(supabase: SupabaseClient, countId: st
       ["Submitted at", formatDateTime(count.submitted_at)],
       ["Notes", count.notes],
     ],
+    path: `/admin/inventory/counts/${countId}`,
+  })
+}
+
+function quantity(qty: number, unit: string) {
+  return `${Number(qty.toFixed(2)).toLocaleString("en-US")} ${unit}`
+}
+
+/**
+ * Sent after a count is submitted. Counters are never asked about differences;
+ * this is where a manager sees them, with what was logged since the last count.
+ */
+export async function notifyCountFinalized(supabase: SupabaseClient, countId: string) {
+  const [{ data: count }, report] = await Promise.all([
+    supabase
+      .from("inventory_counts")
+      .select("cutoff_at, notes, submitted_by_email, locations(name)")
+      .eq("id", countId)
+      .maybeSingle(),
+    loadVarianceReport(supabase, countId),
+  ])
+  if (!count || !report) return
+  const location = (count.locations as unknown as { name: string } | null)?.name ?? "Unknown location"
+  const flagged = report.filter((r) => r.flagged).sort((a, b) => Math.abs(b.variance) - Math.abs(a.variance))
+  const asOf = formatDateTime(count.cutoff_at)
+
+  await send({
+    subject: flagged.length
+      ? `Count review: ${flagged.length} large difference${flagged.length === 1 ? "" : "s"} at ${location}`
+      : `Count completed: ${location}, no large differences`,
+    heading: flagged.length ? "A count has differences to review" : "A count was completed",
+    intro: flagged.length
+      ? "Stock has already been set to what was counted. These items moved more than expected since the last count."
+      : undefined,
+    details: [
+      ["Location", location],
+      ["Stock as of", asOf],
+      ["Items counted", report.length],
+      ["Large differences", flagged.length],
+      ["Submitted by", count.submitted_by_email],
+      ["Note", count.notes],
+    ],
+    table: {
+      title: "Large differences",
+      columns: ["Item", "Counted", "Expected", "Difference", "Received since last count", "On order"],
+      rows: flagged.map((r) => [
+        r.product_label,
+        quantity(r.counted, r.base_unit),
+        quantity(r.expected, r.base_unit),
+        `${r.variance > 0 ? "+" : ""}${quantity(r.variance, r.base_unit)}`,
+        quantity(r.received, r.base_unit),
+        quantity(r.pending, r.base_unit),
+      ]),
+    },
     path: `/admin/inventory/counts/${countId}`,
   })
 }
