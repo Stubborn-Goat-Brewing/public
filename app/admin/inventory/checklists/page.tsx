@@ -6,6 +6,7 @@ import { AdminShell } from "@/components/admin/admin-shell"
 import { InventoryHeader } from "@/components/admin/inventory/inventory-subnav"
 import { RoutineRunList, type RunCard } from "@/components/admin/inventory/routine-run-list"
 import { ChecklistWeek, type WeekDay, type WeekEntry } from "@/components/admin/inventory/checklist-week"
+import { ChecklistMonth, type MonthDay } from "@/components/admin/inventory/checklist-month"
 import { Button } from "@/components/ui/button"
 import { cn } from "@/lib/utils"
 import {
@@ -27,6 +28,8 @@ export const metadata = {
 }
 
 export const dynamic = "force-dynamic"
+
+type View = "list" | "week" | "month"
 
 type RoutineRow = RoutineSchedule & {
   id: string
@@ -58,16 +61,18 @@ interface ScheduleRow extends RoutineRow {
 const RUN_SELECT =
   "id, due_on, completed_at, completed_by_email, count_id, skipped_at, skip_reason, assignee_id, routine:count_routines(id, name, routine_type, frequency, weekday, month_day, location_id, is_active, grace_days, assignee_role_key), count:inventory_counts!routine_runs_count_id_fkey(status)"
 
+const BASE = "/admin/inventory/checklists"
+
 export default async function ChecklistsPage({
   searchParams,
 }: {
-  searchParams: Promise<{ view?: string; week?: string }>
+  searchParams: Promise<{ view?: string; week?: string; month?: string }>
 }) {
   const { email, userId, supabase, permissions } = await requireAdmin(COUNTS_VIEW)
   const canRun = hasAny(permissions, "inventory.count")
   const canManage = hasAny(permissions, "inventory.manage")
   const params = await searchParams
-  const view = params.view === "week" ? "week" : "list"
+  const view: View = params.view === "week" ? "week" : params.view === "month" ? "month" : "list"
   const today = todayInBarTz()
 
   const { data: locations } = await supabase.from("locations").select("id, name").eq("is_active", true).order("id")
@@ -107,19 +112,24 @@ export default async function ChecklistsPage({
     />
   )
 
-  if (view === "week") {
-    const weekStart = weekStartIso(isIsoDate(params.week) ? params.week : today)
-    const weekEnd = addDaysIso(weekStart, 6)
-    const fetchEnd = weekEnd > today ? weekEnd : today
+  if (view === "week" || view === "month") {
+    const monthKey = /^\d{4}-(0[1-9]|1[0-2])$/.test(params.month ?? "") ? params.month! : today.slice(0, 7)
+    const monthFirst = `${monthKey}-01`
+    const monthLast = lastDayOfMonth(monthKey)
+
+    const rangeStart = view === "week" ? weekStartIso(isIsoDate(params.week) ? params.week : today) : weekStartIso(monthFirst)
+    const rangeEnd = view === "week" ? addDaysIso(rangeStart, 6) : addDaysIso(weekStartIso(monthLast), 6)
+    const fetchEnd = rangeEnd > today ? rangeEnd : today
+    const dayCount = daysBetween(rangeStart, rangeEnd) + 1
 
     const [{ data: runs }, { data: schedules }] = await Promise.all([
       supabase
         .from("routine_runs")
         .select(RUN_SELECT)
-        .gte("due_on", weekStart)
+        .gte("due_on", rangeStart)
         .lte("due_on", fetchEnd)
         .order("due_on")
-        .limit(2000),
+        .limit(5000),
       supabase
         .from("count_routines")
         .select(
@@ -153,7 +163,7 @@ export default async function ChecklistsPage({
         routine.routine_type === "check"
           ? state === "skipped" || (!canRun && state !== "done")
             ? null
-            : `/admin/inventory/checklists/${r.id}`
+            : `${BASE}/${r.id}`
           : r.count_id
             ? `/admin/inventory/counts/${r.count_id}`
             : null
@@ -173,30 +183,74 @@ export default async function ChecklistsPage({
       }
     }
 
-    const weekLabel = formatRange(weekStart, weekEnd)
+    const buildDays = (siteId: number): WeekDay[] => {
+      const siteRuns = runRows.filter(
+        (r) => r.routine!.location_id === siteId && (r.routine!.is_active || r.completed_at),
+      )
+      const siteSchedules = scheduleRows.filter((s) => s.location_id === siteId)
+      return Array.from({ length: dayCount }, (_, i) => {
+        const iso = addDaysIso(rangeStart, i)
+        const dayRuns = siteRuns.filter((r) => r.due_on === iso)
+        const covered = new Set(dayRuns.map((r) => r.routine!.id))
+        const projected: WeekEntry[] =
+          iso < today
+            ? []
+            : siteSchedules
+                .filter((s) => !covered.has(s.id) && isScheduledOn(s, iso))
+                .map((s) => ({
+                  key: `${s.id}-${iso}`,
+                  name: s.name,
+                  type: s.routine_type,
+                  state: "scheduled",
+                  href: null,
+                  responsible: responsibleFor(s.default_assignee_id, s.assignee_role_key),
+                  note: null,
+                }))
+        const entries = [...dayRuns.map(runEntry), ...projected].sort(
+          (a, b) => entryRank(a.state) - entryRank(b.state) || a.name.localeCompare(b.name),
+        )
+        const date = utcDate(iso)
+        return {
+          iso,
+          weekday: date.toLocaleDateString("en-US", { weekday: "short", timeZone: "UTC" }),
+          dayLabel: String(date.getUTCDate()),
+          isToday: iso === today,
+          entries,
+        }
+      })
+    }
+
+    const isMonth = view === "month"
+    const title = isMonth
+      ? utcDate(monthFirst).toLocaleDateString("en-US", { month: "long", year: "numeric", timeZone: "UTC" })
+      : formatRange(rangeStart, rangeEnd)
+    const prevHref = isMonth ? monthHref(shiftMonth(monthKey, -1)) : weekHref(addDaysIso(rangeStart, -7))
+    const nextHref = isMonth ? monthHref(shiftMonth(monthKey, 1)) : weekHref(addDaysIso(rangeStart, 7))
+    const isCurrent = isMonth ? monthKey === today.slice(0, 7) : rangeStart === weekStartIso(today)
+    const unit = isMonth ? "month" : "week"
 
     return (
       <AdminShell email={email}>
         {header}
-        <nav aria-label="Week" className="mb-6 flex flex-wrap items-center justify-between gap-3">
+        <nav aria-label={isMonth ? "Month" : "Week"} className="mb-6 flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-1">
-            <Button asChild variant="ghost" size="icon" aria-label="Previous week">
-              <Link href={weekHref(addDaysIso(weekStart, -7))}>
+            <Button asChild variant="ghost" size="icon" aria-label={`Previous ${unit}`}>
+              <Link href={prevHref}>
                 <ChevronLeft className="size-4" aria-hidden />
               </Link>
             </Button>
-            <h2 className="min-w-44 text-center text-base font-semibold text-foreground">{weekLabel}</h2>
-            <Button asChild variant="ghost" size="icon" aria-label="Next week">
-              <Link href={weekHref(addDaysIso(weekStart, 7))}>
+            <h2 className="min-w-44 text-center text-base font-semibold text-foreground">{title}</h2>
+            <Button asChild variant="ghost" size="icon" aria-label={`Next ${unit}`}>
+              <Link href={nextHref}>
                 <ChevronRight className="size-4" aria-hidden />
               </Link>
             </Button>
           </div>
           <div className="flex items-center gap-3">
             <Legend />
-            {weekStart !== weekStartIso(today) ? (
+            {!isCurrent ? (
               <Button asChild variant="outline" size="sm">
-                <Link href="/admin/inventory/checklists?view=week">This week</Link>
+                <Link href={`${BASE}?view=${view}`}>This {unit}</Link>
               </Button>
             ) : null}
           </div>
@@ -204,47 +258,27 @@ export default async function ChecklistsPage({
         {sites.length === 0 ? <p className="text-sm text-muted-foreground">No active locations.</p> : null}
         <div className="flex flex-col gap-10">
           {sites.map((site) => {
-            const siteRuns = runRows.filter(
-              (r) => r.routine!.location_id === site.id && (r.routine!.is_active || r.completed_at),
-            )
-            const siteSchedules = scheduleRows.filter((s) => s.location_id === site.id)
-            const days: WeekDay[] = Array.from({ length: 7 }, (_, i) => {
-              const iso = addDaysIso(weekStart, i)
-              const dayRuns = siteRuns.filter((r) => r.due_on === iso)
-              const covered = new Set(dayRuns.map((r) => r.routine!.id))
-              const projected: WeekEntry[] =
-                iso < today
-                  ? []
-                  : siteSchedules
-                      .filter((s) => !covered.has(s.id) && isScheduledOn(s, iso))
-                      .map((s) => ({
-                        key: `${s.id}-${iso}`,
-                        name: s.name,
-                        type: s.routine_type,
-                        state: "scheduled",
-                        href: null,
-                        responsible: responsibleFor(s.default_assignee_id, s.assignee_role_key),
-                        note: null,
-                      }))
-              const entries = [...dayRuns.map(runEntry), ...projected].sort(
-                (a, b) => entryRank(a.state) - entryRank(b.state) || a.name.localeCompare(b.name),
-              )
-              const [y, m, d] = iso.split("-").map(Number)
-              const date = new Date(Date.UTC(y, m - 1, d))
-              return {
-                iso,
-                weekday: date.toLocaleDateString("en-US", { weekday: "short", timeZone: "UTC" }),
-                dayLabel: String(date.getUTCDate()),
-                isToday: iso === today,
-                entries,
-              }
-            })
+            const days = buildDays(site.id)
             return (
               <section key={site.id} aria-labelledby={`site-${site.id}`} className="flex flex-col gap-4">
                 <h2 id={`site-${site.id}`} className="text-lg font-semibold text-foreground">
                   {site.name}
                 </h2>
-                <ChecklistWeek days={days} siteName={site.name} />
+                {isMonth ? (
+                  <ChecklistMonth
+                    siteName={site.name}
+                    monthLabel={title}
+                    days={days.map(
+                      (d): MonthDay => ({
+                        ...d,
+                        inMonth: d.iso.startsWith(monthKey),
+                        weekHref: weekHref(weekStartIso(d.iso)),
+                      }),
+                    )}
+                  />
+                ) : (
+                  <ChecklistWeek days={days} siteName={site.name} />
+                )}
               </section>
             )
           })}
@@ -328,8 +362,8 @@ export default async function ChecklistsPage({
   )
 }
 
-function ViewToggle({ view }: { view: "list" | "week" }) {
-  const item = (value: "list" | "week", label: string, href: string) => (
+function ViewToggle({ view }: { view: View }) {
+  const item = (value: View, label: string, href: string) => (
     <Link
       href={href}
       aria-current={view === value ? "page" : undefined}
@@ -343,8 +377,9 @@ function ViewToggle({ view }: { view: "list" | "week" }) {
   )
   return (
     <div role="group" aria-label="View" className="flex items-center gap-1 rounded-md bg-muted p-1">
-      {item("list", "List", "/admin/inventory/checklists")}
-      {item("week", "Week", "/admin/inventory/checklists?view=week")}
+      {item("list", "List", BASE)}
+      {item("week", "Week", `${BASE}?view=week`)}
+      {item("month", "Month", `${BASE}?view=month`)}
     </div>
   )
 }
@@ -373,14 +408,35 @@ function Legend() {
 }
 
 function weekHref(weekStart: string) {
-  return `/admin/inventory/checklists?view=week&week=${weekStart}`
+  return `${BASE}?view=week&week=${weekStart}`
+}
+
+function monthHref(month: string) {
+  return `${BASE}?view=month&month=${month}`
+}
+
+function utcDate(iso: string) {
+  const [y, m, d] = iso.split("-").map(Number)
+  return new Date(Date.UTC(y, m - 1, d))
+}
+
+function lastDayOfMonth(month: string) {
+  const [y, m] = month.split("-").map(Number)
+  return new Date(Date.UTC(y, m, 0)).toISOString().slice(0, 10)
+}
+
+function shiftMonth(month: string, delta: number) {
+  const [y, m] = month.split("-").map(Number)
+  return new Date(Date.UTC(y, m - 1 + delta, 1)).toISOString().slice(0, 7)
+}
+
+function daysBetween(startIso: string, endIso: string) {
+  return Math.round((utcDate(endIso).getTime() - utcDate(startIso).getTime()) / 86_400_000)
 }
 
 function formatRange(startIso: string, endIso: string) {
-  const fmt = (iso: string, opts: Intl.DateTimeFormatOptions) => {
-    const [y, m, d] = iso.split("-").map(Number)
-    return new Date(Date.UTC(y, m - 1, d)).toLocaleDateString("en-US", { ...opts, timeZone: "UTC" })
-  }
+  const fmt = (iso: string, opts: Intl.DateTimeFormatOptions) =>
+    utcDate(iso).toLocaleDateString("en-US", { ...opts, timeZone: "UTC" })
   const sameMonth = startIso.slice(0, 7) === endIso.slice(0, 7)
   const sameYear = startIso.slice(0, 4) === endIso.slice(0, 4)
   const start = fmt(startIso, sameYear ? { month: "short", day: "numeric" } : { month: "short", day: "numeric", year: "numeric" })
