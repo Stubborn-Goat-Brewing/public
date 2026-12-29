@@ -1,6 +1,6 @@
 import type { LucideIcon } from "lucide-react"
-import { BarChart3, CalendarDays, ClipboardList, Settings, Truck } from "lucide-react"
-import { COUNTS_VIEW, INVENTORY_VIEW, hasAny, type Permission } from "@/lib/admin/permissions"
+import { BarChart3, CalendarDays, ClipboardList, Receipt, Settings, Truck } from "lucide-react"
+import { COUNTS_VIEW, FINANCE_VIEW, INVENTORY_VIEW, hasAny, type Permission } from "@/lib/admin/permissions"
 
 export interface WorkflowPage {
   href: string
@@ -60,15 +60,23 @@ export const ADMIN_WORKFLOWS: AdminWorkflow[] = [
   {
     id: "ordering",
     label: "Manage Ordering",
-    description: "Build orders from the latest counts, reconcile supplier invoices, and manage vendors.",
+    description: "Build purchase orders for each vendor, receive deliveries, and manage vendors.",
     icon: Truck,
     home: "/admin/inventory/orders",
     permission: ["orders.manage", "inventory.manage"],
     pages: [
       { href: "/admin/inventory/orders", label: "Orders", permission: ["orders.manage"] },
-      { href: "/admin/inventory/invoices", label: "Invoices", permission: ["orders.manage"] },
       { href: "/admin/inventory/vendors", label: "Vendors", permission: ["inventory.manage"] },
     ],
+  },
+  {
+    id: "finance",
+    label: "Finance",
+    description: "Check supplier invoices against orders and deliveries, approve them, and record payments.",
+    icon: Receipt,
+    home: "/admin/inventory/invoices",
+    permission: FINANCE_VIEW,
+    pages: [{ href: "/admin/inventory/invoices", label: "Invoices", permission: FINANCE_VIEW }],
   },
   {
     id: "reports",
@@ -76,8 +84,8 @@ export const ADMIN_WORKFLOWS: AdminWorkflow[] = [
     description: "Stock, counts, ordering, and invoice reports in one place, with CSV downloads for spreadsheets or your accountant.",
     icon: BarChart3,
     home: "/admin/inventory/reports",
-    permission: INVENTORY_VIEW,
-    pages: [{ href: "/admin/inventory/reports", label: "All reports", permission: INVENTORY_VIEW }],
+    permission: [...INVENTORY_VIEW, ...FINANCE_VIEW],
+    pages: [{ href: "/admin/inventory/reports", label: "All reports", permission: [...INVENTORY_VIEW, ...FINANCE_VIEW] }],
   },
 ]
 

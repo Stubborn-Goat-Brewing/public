@@ -1,7 +1,7 @@
 import Link from "next/link"
 import { redirect } from "next/navigation"
 import { requireAdmin } from "@/lib/admin/guard"
-import { INVENTORY_VIEW } from "@/lib/admin/permissions"
+import { FINANCE_VIEW, INVENTORY_VIEW } from "@/lib/admin/permissions"
 import { AdminShell } from "@/components/admin/admin-shell"
 import { InventoryHeader } from "@/components/admin/inventory/inventory-subnav"
 import { ReportTable } from "@/components/admin/inventory/report-table"
@@ -24,7 +24,7 @@ function href(base: Search, patch: Search) {
 }
 
 export default async function ReportsPage({ searchParams }: { searchParams: Promise<Search> }) {
-  const { email, supabase, permissions } = await requireAdmin(INVENTORY_VIEW)
+  const { email, supabase, permissions } = await requireAdmin([...INVENTORY_VIEW, ...FINANCE_VIEW])
   const sp = await searchParams
   const reports = visibleReports(permissions)
   const report = reports.find((r) => r.key === sp.r) ?? reports[0]

@@ -4,7 +4,6 @@ import { loadStaffNames } from "@/lib/admin/staff-names"
 import { AdminShell } from "@/components/admin/admin-shell"
 import { InventoryHeader } from "@/components/admin/inventory/inventory-subnav"
 import { CountStatusBadge } from "@/components/admin/inventory/status-badge"
-import { Button } from "@/components/ui/button"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
 import { formatCountDate, formatDateTime, type CountStatus } from "@/lib/inventory/format"
 import { cn } from "@/lib/utils"
@@ -25,7 +24,6 @@ interface CountRow {
   created_by_email: string | null
   submitted_at: string | null
   submitted_by_email: string | null
-  purchase_orders: { id: string; order_number: number }[] | { id: string; order_number: number } | null
 }
 
 export default async function CountsPage({
@@ -33,7 +31,7 @@ export default async function CountsPage({
 }: {
   searchParams: Promise<{ location?: string }>
 }) {
-  const { email, supabase, permissions } = await requireAdmin(["inventory.count", "inventory.manage"])
+  const { email, supabase } = await requireAdmin(["inventory.count", "inventory.manage"])
   const { location } = await searchParams
   const locationId = location ? Number(location) : null
 
@@ -42,7 +40,7 @@ export default async function CountsPage({
   let query = supabase
     .from("inventory_counts")
     .select(
-      "id, location_id, count_date, status, source, created_by_email, submitted_at, submitted_by_email, purchase_orders(id, order_number)",
+      "id, location_id, count_date, status, source, created_by_email, submitted_at, submitted_by_email",
     )
     .order("count_date", { ascending: false })
     .order("created_at", { ascending: false })
@@ -62,21 +60,6 @@ export default async function CountsPage({
       <InventoryHeader
         title="Inventory counts"
         description="Every point-in-time count, newest first."
-        actions={
-          permissions.includes("orders.manage") ? (
-            <Button asChild variant="outline">
-              <Link
-                href={
-                  locationId && Number.isInteger(locationId)
-                    ? `/admin/inventory/orders/suggestions?location=${locationId}`
-                    : "/admin/inventory/orders/suggestions"
-                }
-              >
-                Build order from latest count
-              </Link>
-            </Button>
-          ) : null
-        }
       />
 
       <div className="mb-4 flex flex-wrap gap-2" role="group" aria-label="Filter by location">
@@ -103,19 +86,17 @@ export default async function CountsPage({
                 <TableHead>Location</TableHead>
                 <TableHead>Status</TableHead>
                 <TableHead>Submitted</TableHead>
-                <TableHead>Order</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
               {counts.length === 0 ? (
                 <TableRow>
-                  <TableCell colSpan={5} className="py-8 text-center text-muted-foreground">
+                  <TableCell colSpan={4} className="py-8 text-center text-muted-foreground">
                     No counts yet.
                   </TableCell>
                 </TableRow>
               ) : (
                 counts.map((count) => {
-                  const po = Array.isArray(count.purchase_orders) ? count.purchase_orders[0] : count.purchase_orders
                   return (
                     <TableRow key={count.id}>
                       <TableCell className="whitespace-nowrap">
@@ -138,15 +119,6 @@ export default async function CountsPage({
                           </>
                         ) : (
                           `Started by ${nameOf(count.created_by_email) ?? "—"}`
-                        )}
-                      </TableCell>
-                      <TableCell>
-                        {po ? (
-                          <Link href={`/admin/inventory/orders/${po.id}`} className="text-sm font-medium text-foreground underline-offset-4 hover:underline">
-                            #{po.order_number}
-                          </Link>
-                        ) : (
-                          <span className="text-sm text-muted-foreground">—</span>
                         )}
                       </TableCell>
                     </TableRow>

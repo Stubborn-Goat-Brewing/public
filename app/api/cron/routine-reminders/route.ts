@@ -14,6 +14,12 @@ interface OpenRun {
   assignee_name: string | null
 }
 
+interface RoleRecipient {
+  run_id: string
+  email: string
+  display_name: string | null
+}
+
 function isAuthorized(request: Request) {
   const secret = process.env.CRON_SECRET
   if (!secret) return false
@@ -40,19 +46,25 @@ export async function GET(request: Request) {
 
   const runs = (data ?? []) as OpenRun[]
   const today = todayInEastern()
-  await Promise.all(
-    runs.map((r) =>
-      notifyRunReminder({
-        runId: r.run_id,
-        dueOn: r.due_on,
-        today,
-        routineName: r.routine_name,
-        locationName: r.location_name,
-        email: r.assignee_email,
-        displayName: r.assignee_name,
-      }),
-    ),
-  )
+
+  const unassigned = runs.filter((r) => !r.assignee_email).map((r) => r.run_id)
+  const roleRecipients = new Map<string, { email: string; display_name: string | null }[]>()
+  if (unassigned.length) {
+    const { data: rows, error: roleError } = await supabase.rpc("routine_run_role_recipients", { p_run_ids: unassigned })
+    if (roleError) console.error("Role reminder lookup failed:", roleError.message)
+    for (const row of (rows ?? []) as RoleRecipient[]) {
+      roleRecipients.set(row.run_id, [...(roleRecipients.get(row.run_id) ?? []), row])
+    }
+  }
+
+  const messages = runs.flatMap((r): Parameters<typeof notifyRunReminder>[0][] => {
+    const base = { runId: r.run_id, dueOn: r.due_on, today, routineName: r.routine_name, locationName: r.location_name }
+    if (r.assignee_email) return [{ ...base, email: r.assignee_email, displayName: r.assignee_name }]
+    const members = roleRecipients.get(r.run_id)
+    if (members?.length) return members.map((m) => ({ ...base, email: m.email, displayName: m.display_name }))
+    return [{ ...base, email: null, displayName: null }]
+  })
+  await Promise.all(messages.map((m) => notifyRunReminder(m)))
 
   return Response.json({ reminded: runs.length })
 }

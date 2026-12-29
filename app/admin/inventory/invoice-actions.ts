@@ -35,7 +35,7 @@ export async function startInvoiceUpload(input: unknown): Promise<UploadResult> 
   if (!parsed.success) return invalid(parsed)
   if (!/\.pdf$/i.test(parsed.data.fileName)) return { ok: false, error: "Upload a PDF file." }
 
-  const session = await getAdminSession("orders.manage")
+  const session = await getAdminSession(["orders.manage", "invoices.approve"])
   if (!session) return UNAUTHORIZED
   const { supabase, email } = session
 
@@ -133,7 +133,7 @@ const reviewSchema = z.object({
 export async function saveInvoiceReview(input: unknown): Promise<Result> {
   const parsed = reviewSchema.safeParse(input)
   if (!parsed.success) return invalid(parsed)
-  const session = await getAdminSession("orders.manage")
+  const session = await getAdminSession("invoices.approve")
   if (!session) return UNAUTHORIZED
   const { supabase } = session
   const { invoiceId, header, lines } = parsed.data
@@ -205,7 +205,7 @@ export async function saveInvoiceReview(input: unknown): Promise<Result> {
 async function invoiceRpc(fn: string, invoiceId: unknown): Promise<Result> {
   const parsed = uuid.safeParse(invoiceId)
   if (!parsed.success) return invalid(parsed)
-  const session = await getAdminSession("orders.manage")
+  const session = await getAdminSession("invoices.approve")
   if (!session) return UNAUTHORIZED
   const { error } = await session.supabase.rpc(fn, { p_invoice_id: parsed.data })
   if (error) return { ok: false, error: error.message }
@@ -224,7 +224,7 @@ export async function reopenInvoice(invoiceId: unknown) {
 export async function deleteInvoice(invoiceId: unknown): Promise<Result> {
   const parsed = uuid.safeParse(invoiceId)
   if (!parsed.success) return invalid(parsed)
-  const session = await getAdminSession("orders.manage")
+  const session = await getAdminSession(["orders.manage", "invoices.approve"])
   if (!session) return UNAUTHORIZED
   const { supabase } = session
 

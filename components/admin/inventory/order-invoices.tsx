@@ -23,12 +23,18 @@ export function OrderInvoices({
   orderVendors,
   vendors,
   attachable = [],
+  canReview,
+  canOpen,
 }: {
   orderId: string
   invoices: OrderInvoiceRow[]
   orderVendors: VendorOption[]
   vendors: VendorOption[]
   attachable?: AttachableInvoice[]
+  /** Finance: may link existing invoices to this order. */
+  canReview: boolean
+  /** Finance: may open an invoice's review page. */
+  canOpen: boolean
 }) {
   const vendorsWithInvoice = new Set(invoices.map((i) => i.vendor_name))
   const missing = orderVendors.filter((v) => !vendorsWithInvoice.has(v.name))
@@ -41,11 +47,11 @@ export function OrderInvoices({
             Invoices
           </h2>
           <p className="text-pretty text-sm leading-relaxed text-muted-foreground">
-            Upload each vendor&apos;s invoice when it arrives. Approved invoices record what you paid per product.
+            Upload each vendor&apos;s invoice when it arrives. Finance checks it against this order and approves it for payment.
           </p>
         </div>
         <div className="flex flex-wrap gap-2">
-          <InvoiceAttachDialog orderId={orderId} invoices={attachable} />
+          {canReview ? <InvoiceAttachDialog orderId={orderId} invoices={attachable} /> : null}
           <InvoiceManualDialog orderId={orderId} orderVendors={orderVendors} vendors={vendors} />
           <InvoiceUploadDialog orderId={orderId} orderVendors={orderVendors} vendors={vendors} />
         </div>
@@ -57,12 +63,9 @@ export function OrderInvoices({
         </p>
       ) : (
         <ul className="divide-y divide-border overflow-hidden rounded-lg border border-border bg-card">
-          {invoices.map((invoice) => (
-            <li key={invoice.id}>
-              <Link
-                href={`/admin/inventory/invoices/${invoice.id}`}
-                className="flex flex-wrap items-center gap-x-4 gap-y-1 px-4 py-3 hover:bg-muted/50 focus-visible:bg-muted/50 focus-visible:outline-none"
-              >
+          {invoices.map((invoice) => {
+            const row = (
+              <>
                 <FileText className="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden="true" />
                 <span className="min-w-0 flex-1">
                   <span className="block font-medium text-foreground">{invoice.vendor_name}</span>
@@ -73,9 +76,24 @@ export function OrderInvoices({
                 </span>
                 <span className="tabular-nums text-sm text-foreground">{formatMoney(invoice.total)}</span>
                 <InvoiceStatusBadge status={invoice.status} />
-              </Link>
-            </li>
-          ))}
+              </>
+            )
+            const rowClass = "flex flex-wrap items-center gap-x-4 gap-y-1 px-4 py-3"
+            return (
+              <li key={invoice.id}>
+                {canOpen ? (
+                  <Link
+                    href={`/admin/inventory/invoices/${invoice.id}`}
+                    className={`${rowClass} hover:bg-muted/50 focus-visible:bg-muted/50 focus-visible:outline-none`}
+                  >
+                    {row}
+                  </Link>
+                ) : (
+                  <div className={rowClass}>{row}</div>
+                )}
+              </li>
+            )
+          })}
         </ul>
       )}
 

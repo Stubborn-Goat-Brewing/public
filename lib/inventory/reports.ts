@@ -1,7 +1,8 @@
 import type { SupabaseClient } from "@supabase/supabase-js"
-import { hasAny, INVENTORY_VIEW, type Permission } from "@/lib/admin/permissions"
+import { FINANCE_VIEW, hasAny, INVENTORY_VIEW, type Permission } from "@/lib/admin/permissions"
 import { CONDITION_LABELS, DECREASE_LABELS, type StockCondition } from "@/lib/inventory/stock"
 import { INVENTORY_TZ } from "@/lib/inventory/format"
+import { isRunOverdue } from "@/lib/inventory/routines"
 import { displayUnitOf, isBaseUnit } from "@/lib/inventory/units"
 
 export type CellValue = string | number | null
@@ -19,7 +20,7 @@ export interface ReportResult {
   summary?: { label: string; value: string }[]
 }
 
-export const REPORT_GROUPS = ["Inventory", "Ordering"] as const
+export const REPORT_GROUPS = ["Inventory", "Ordering", "Finance"] as const
 export type ReportGroup = (typeof REPORT_GROUPS)[number]
 
 export const REPORTS = [
@@ -32,7 +33,7 @@ export const REPORTS = [
   { key: "overdue", group: "Inventory", label: "Overdue counts", description: "Scheduled count routines past their due date.", permission: INVENTORY_VIEW, ranged: false },
   { key: "outstanding", group: "Ordering", label: "On order", description: "Ordered quantities not yet received.", permission: ["orders.manage"], ranged: false },
   { key: "prices", group: "Ordering", label: "Price changes", description: "Supplier cost history from approved invoices.", permission: ["orders.manage"], ranged: true },
-  { key: "invoices", group: "Ordering", label: "Invoice follow-up", description: "Unpaid, overdue, flagged, or unlinked invoices.", permission: ["orders.manage"], ranged: false },
+  { key: "invoices", group: "Finance", label: "Invoice follow-up", description: "Unpaid, overdue, flagged, or unlinked invoices.", permission: FINANCE_VIEW, ranged: false },
 ] as const satisfies readonly { key: string; group: ReportGroup; label: string; description: string; permission: readonly Permission[]; ranged: boolean }[]
 
 export type ReportKey = (typeof REPORTS)[number]["key"]
@@ -488,15 +489,20 @@ export async function overdueRoutineRows(ctx: Ctx) {
   const [runs, names] = await Promise.all([
     ctx.supabase
       .from("routine_runs")
-      .select("due_on, count_id, count_routines!inner(name, location_id, frequency, is_active)")
+      .select("due_on, count_id, count_routines!inner(name, location_id, frequency, is_active, grace_days)")
       .is("completed_at", null)
       .is("skipped_at", null)
       .lt("due_on", today)
       .order("due_on"),
     loadNames(ctx.supabase),
   ])
-  return (check(runs) as unknown as { due_on: string; count_id: string | null; count_routines: { name: string; location_id: number; frequency: string; is_active: boolean } }[])
-    .filter((r) => r.count_routines.is_active && (!ctx.locationId || r.count_routines.location_id === ctx.locationId))
+  return (check(runs) as unknown as { due_on: string; count_id: string | null; count_routines: { name: string; location_id: number; frequency: string; is_active: boolean; grace_days: number } }[])
+    .filter(
+      (r) =>
+        r.count_routines.is_active &&
+        isRunOverdue(r.due_on, r.count_routines.grace_days, today) &&
+        (!ctx.locationId || r.count_routines.location_id === ctx.locationId),
+    )
     .map((r) => ({
       routine: r.count_routines.name,
       location: names.location.get(r.count_routines.location_id) ?? "",

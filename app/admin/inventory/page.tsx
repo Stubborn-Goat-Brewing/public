@@ -5,14 +5,15 @@ import { loadStaffNames } from "@/lib/admin/staff-names"
 import { AdminShell } from "@/components/admin/admin-shell"
 import { InventoryHeader } from "@/components/admin/inventory/inventory-subnav"
 import { InventoryAlerts } from "@/components/admin/inventory/inventory-alerts"
-import { StartInventoryButton } from "@/components/admin/inventory/start-count-button"
-import { OrderStatusBadge } from "@/components/admin/inventory/status-badge"
+import { StartInventoryButton, type StartableChecklist } from "@/components/admin/inventory/start-count-button"
+import { hasAny } from "@/lib/admin/permissions"
 import { Button } from "@/components/ui/button"
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
-import { formatCountDate, formatDateTime, type OrderStatus } from "@/lib/inventory/format"
+import { formatCountDate } from "@/lib/inventory/format"
+import { describeChecklistScope, type SetupChecklist } from "@/lib/inventory/checklist-scope"
+import { isRunOverdue, todayInBarTz } from "@/lib/inventory/routines"
 
 export const metadata = {
-  title: "Inventory and Ordering | Admin",
+  title: "Inventory | Admin",
   robots: { index: false, follow: false },
 }
 
@@ -33,19 +34,80 @@ interface CountSummary {
   inventory_count_lines: { on_hand: number | null; qty_base: number | null }[]
 }
 
-interface OpenOrder {
+interface RunRow {
   id: string
-  order_number: number
-  status: OrderStatus
-  location_id: number
-  created_at: string
-  purchase_order_lines: { ordered_qty: number | null; received_at: string | null }[]
+  due_on: string
+  count_id: string | null
+  routine: {
+    id: string
+    checklist_id: string | null
+    routine_type: "check" | "count"
+    location_id: number
+    grace_days: number
+    is_active: boolean
+  } | null
+}
+
+type ChecklistRow = SetupChecklist & { sort_order: number }
+
+/** Every count checklist for a location; ones with an open scheduled run there come first, overdue before due. */
+function startableChecklists(
+  locationId: number,
+  checklists: ChecklistRow[],
+  runs: RunRow[],
+  categoryName: Map<number, string>,
+  today: string,
+): StartableChecklist[] {
+  const due = new Map<string, { dueOn: string; overdue: boolean }>()
+  const open = runs.filter(
+    (r) => r.routine?.is_active && r.routine.location_id === locationId && r.routine.checklist_id && !r.count_id,
+  )
+  const latest = new Map<string, string>()
+  for (const r of open) {
+    const prev = latest.get(r.routine!.id)
+    if (!prev || prev < r.due_on) latest.set(r.routine!.id, r.due_on)
+  }
+  for (const r of open) {
+    if (r.due_on > today) continue
+    const overdue = isRunOverdue(r.due_on, r.routine!.grace_days, today, latest.get(r.routine!.id))
+    const key = r.routine!.checklist_id!
+    const prev = due.get(key)
+    if (!prev || (overdue && !prev.overdue) || (overdue === prev.overdue && r.due_on < prev.dueOn)) {
+      due.set(key, { dueOn: r.due_on, overdue })
+    }
+  }
+  return checklists
+    .map((c) => ({
+      checklistId: c.id,
+      name: c.name,
+      scope: describeChecklistScope(c, categoryName),
+      dueOn: due.get(c.id)?.dueOn ?? null,
+      overdue: due.get(c.id)?.overdue ?? false,
+      sortOrder: c.sort_order,
+    }))
+    .sort(
+      (a, b) =>
+        Number(b.overdue) - Number(a.overdue) ||
+        Number(!!b.dueOn) - Number(!!a.dueOn) ||
+        a.sortOrder - b.sortOrder ||
+        a.name.localeCompare(b.name),
+    )
+    .map(({ sortOrder: _s, ...c }) => c)
 }
 
 export default async function InventoryOverviewPage() {
   const { email, supabase, permissions } = await requireAdmin(["inventory.count", "inventory.manage", "orders.manage"])
 
-  const [locationsRes, draftsRes, recentRes, ordersRes] = await Promise.all([
+  const canCount = hasAny(permissions, "inventory.count")
+  const { data: activeLocations } = await supabase.from("locations").select("id").eq("is_active", true)
+  // Creates this period's checklist runs; idempotent, matching the Checklists page.
+  if (canCount) {
+    await Promise.all(
+      (activeLocations ?? []).map((l) => supabase.rpc("ensure_routine_runs", { p_location_id: l.id })),
+    )
+  }
+
+  const [locationsRes, draftsRes, recentRes, runsRes, checklistsRes, categoriesRes] = await Promise.all([
     supabase.from("locations").select("id, name").eq("is_active", true).order("sort_order"),
     supabase
       .from("inventory_counts")
@@ -59,31 +121,42 @@ export default async function InventoryOverviewPage() {
       .order("submitted_at", { ascending: false })
       .limit(50),
     supabase
-      .from("purchase_orders")
-      .select("id, order_number, status, location_id, created_at, purchase_order_lines(ordered_qty, received_at)")
-      .neq("status", "closed")
-      .order("created_at", { ascending: false }),
+      .from("routine_runs")
+      .select("id, due_on, count_id, routine:count_routines(id, checklist_id, routine_type, location_id, grace_days, is_active)")
+      .is("completed_at", null)
+      .is("skipped_at", null)
+      .order("due_on", { ascending: true })
+      .limit(200),
+    supabase
+      .from("inventory_checklists")
+      .select("id, name, checklist_type, category_ids, include_perishables, include_stations, critical_only, is_active, sort_order")
+      .eq("is_active", true)
+      .eq("checklist_type", "count"),
+    supabase.from("inventory_categories").select("id, name"),
   ])
+  const runs = (runsRes.data ?? []) as unknown as RunRow[]
+  const countChecklists = (checklistsRes.data ?? []) as ChecklistRow[]
+  const categoryName = new Map((categoriesRes.data ?? []).map((c) => [c.id as number, c.name as string]))
+  const today = todayInBarTz()
 
   const locations = (locationsRes.data ?? []) as LocationRow[]
   const drafts = (draftsRes.data ?? []) as CountSummary[]
   const recent = (recentRes.data ?? []) as Omit<CountSummary, "inventory_count_lines">[]
-  const orders = (ordersRes.data ?? []) as OpenOrder[]
-  const locationName = new Map(locations.map((l) => [l.id, l.name]))
   const nameOf = await loadStaffNames(supabase, recent.map((c) => c.submitted_by_email))
-  const loadError = locationsRes.error ?? draftsRes.error ?? recentRes.error ?? ordersRes.error
+  const loadError = locationsRes.error ?? draftsRes.error ?? recentRes.error
 
   return (
     <AdminShell email={email}>
       <InventoryHeader
-        title="Inventory and Ordering"
-        description="Weekly counts for each location. Submitting a count creates an order sheet for anything below par."
+        title="Inventory"
+        description="Weekly counts and stock levels for each location."
         actions={
           <StartInventoryButton
             locations={locations.map((l) => ({
               id: l.id,
               name: l.name,
               draftId: drafts.find((d) => d.location_id === l.id)?.id ?? null,
+              checklists: startableChecklists(l.id, countChecklists, runs, categoryName, today),
             }))}
           />
         }
@@ -158,63 +231,6 @@ export default async function InventoryOverviewPage() {
             )
           })}
         </ul>
-      </section>
-
-      <section aria-labelledby="orders-heading">
-        <div className="mb-3 flex items-center justify-between">
-          <h2 id="orders-heading" className="text-lg font-semibold text-foreground">
-            Orders in progress
-          </h2>
-          <Button asChild variant="ghost" size="sm">
-            <Link href="/admin/inventory/orders">All orders</Link>
-          </Button>
-        </div>
-        {orders.length === 0 ? (
-          <p className="rounded-lg border border-dashed border-border p-6 text-center text-sm text-muted-foreground">
-            No open orders. Submitting a count creates one.
-          </p>
-        ) : (
-          <div className="overflow-x-auto rounded-lg border border-border bg-card">
-            <Table>
-              <TableHeader>
-                <TableRow>
-                  <TableHead>Order</TableHead>
-                  <TableHead>Location</TableHead>
-                  <TableHead>Created</TableHead>
-                  <TableHead>Progress</TableHead>
-                  <TableHead>Status</TableHead>
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {orders.map((order) => {
-                  const lines = order.purchase_order_lines
-                  const ordered = lines.filter((l) => l.ordered_qty !== null).length
-                  const toReceive = lines.filter((l) => (l.ordered_qty ?? 0) > 0)
-                  const received = toReceive.filter((l) => l.received_at).length
-                  return (
-                    <TableRow key={order.id}>
-                      <TableCell>
-                        <Link href={`/admin/inventory/orders/${order.id}`} className="font-medium text-foreground underline-offset-4 hover:underline">
-                          #{order.order_number}
-                        </Link>
-                      </TableCell>
-                      <TableCell>{locationName.get(order.location_id) ?? "—"}</TableCell>
-                      <TableCell className="whitespace-nowrap">{formatDateTime(order.created_at)}</TableCell>
-                      <TableCell className="whitespace-nowrap tabular-nums text-muted-foreground">
-                        {order.status === "open"
-                          ? `${ordered}/${lines.length} recorded`
-                          : `${received}/${toReceive.length} received`}
-                      </TableCell>
-                      <TableCell>
-                        <OrderStatusBadge status={order.status} />
-                      </TableCell>
-                    </TableRow>
-                  )
-                })}
-              </TableBody>
-            </Table>
-          </div>
-        )}
       </section>
     </AdminShell>
   )

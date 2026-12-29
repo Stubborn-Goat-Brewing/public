@@ -1,5 +1,6 @@
 import Link from "next/link"
 import { requireAdmin } from "@/lib/admin/guard"
+import { FINANCE_VIEW } from "@/lib/admin/permissions"
 import { AdminShell } from "@/components/admin/admin-shell"
 import { InventoryHeader } from "@/components/admin/inventory/inventory-subnav"
 import { InvoiceStatusBadge, PaymentStatusBadge } from "@/components/admin/inventory/status-badge"
@@ -23,7 +24,7 @@ function one<T>(value: T | T[] | null | undefined): T | null {
 }
 
 export default async function InvoicesPage() {
-  const { email, supabase } = await requireAdmin("orders.manage")
+  const { email, supabase } = await requireAdmin(FINANCE_VIEW)
 
   const [{ data: invoices }, { data: vendors }] = await Promise.all([
     supabase

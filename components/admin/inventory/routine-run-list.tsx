@@ -9,7 +9,7 @@ import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { assignRun, startRoutineCount } from "@/app/admin/inventory/routine-actions"
 import { AssigneeSelect } from "@/components/admin/inventory/assignee-select"
-import { DeleteRecordButton } from "@/components/admin/inventory/delete-record-button"
+import { SkipRunButton } from "@/components/admin/inventory/skip-run-button"
 import { formatDueDate, type StaffOption } from "@/lib/inventory/routines"
 
 export interface RunCard {
@@ -26,6 +26,7 @@ export interface RunCard {
   locationId: number
   assigneeId: string | null
   assigneeName: string | null
+  roleName: string | null
 }
 
 export function RoutineRunList({
@@ -70,9 +71,12 @@ export function RoutineRunList({
                   <p className="text-sm leading-relaxed text-muted-foreground">
                     {run.type === "check" ? "Quick check" : "Count"} · {run.schedule} · due {formatDueDate(run.dueOn)}
                   </p>
-                  {canAssign ? null : (
+                  {canAssign && !(run.roleName && !run.assigneeId) ? null : (
                     <p className="text-sm leading-relaxed text-muted-foreground">
-                      Responsible: <span className="text-foreground">{run.assigneeName ?? "Unassigned"}</span>
+                      Responsible:{" "}
+                      <span className="text-foreground">
+                        {run.assigneeName ?? (run.roleName ? `Anyone with ${run.roleName}` : "Unassigned")}
+                      </span>
                     </p>
                   )}
                 </div>
@@ -80,13 +84,7 @@ export function RoutineRunList({
               <div className="flex flex-wrap items-center gap-2 self-start sm:self-auto">
                 {canAssign ? <RunAssignee run={run} staff={staff} /> : null}
                 {canDelete && !run.countId ? (
-                  <DeleteRecordButton
-                    kind="checklist"
-                    id={run.id}
-                    stayOnPage
-                    label={`Delete ${run.name}, due ${formatDueDate(run.dueOn)}`}
-                    description={`"${run.name}" due ${formatDueDate(run.dueOn)} will be removed from the list and won't come back for this period. The routine keeps its schedule.`}
-                  />
+                  <SkipRunButton runId={run.id} label={`${run.name}, due ${formatDueDate(run.dueOn)}`} />
                 ) : null}
                 {canRun ? <RunAction run={run} /> : null}
               </div>
