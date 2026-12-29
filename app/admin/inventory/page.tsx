@@ -9,7 +9,7 @@ import { StartInventoryButton, type StartableChecklist } from "@/components/admi
 import { hasAny } from "@/lib/admin/permissions"
 import { Button } from "@/components/ui/button"
 import { formatCountDate } from "@/lib/inventory/format"
-import { describeChecklistScope, type SetupChecklist } from "@/components/admin/inventory/setup-checklists"
+import { describeChecklistScope, type SetupChecklist } from "@/lib/inventory/checklist-scope"
 import { isRunOverdue, todayInBarTz } from "@/lib/inventory/routines"
 
 export const metadata = {

@@ -11,34 +11,11 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { deleteChecklist, saveChecklist } from "@/app/admin/inventory/routine-actions"
 import { ToggleRow } from "@/components/admin/inventory/toggle-row"
 import { ROUTINE_TYPES, ROUTINE_TYPE_LABELS, type RoutineType } from "@/lib/inventory/routines"
+import { describeChecklistScope, type SetupChecklist } from "@/lib/inventory/checklist-scope"
 
-export interface SetupChecklist {
-  id: string
-  name: string
-  checklist_type: RoutineType
-  category_ids: number[]
-  include_perishables: boolean
-  include_stations: boolean
-  critical_only: boolean
-  is_active: boolean
-}
+export type { SetupChecklist }
 
 type Category = { id: number; name: string }
-
-export function describeChecklistScope(c: SetupChecklist, categoryName: Map<number, string>) {
-  const scope = c.category_ids.length
-    ? c.category_ids.map((id) => categoryName.get(id) ?? "Unknown").join(", ")
-    : c.include_perishables
-      ? "Perishables"
-      : "All stocked items"
-  return [
-    scope + (c.include_perishables && c.category_ids.length ? " + perishables" : ""),
-    c.include_stations ? "incl. stations" : null,
-    c.critical_only ? "critical items only" : null,
-  ]
-    .filter(Boolean)
-    .join(" · ")
-}
 
 export function SetupChecklists({
   checklists,
