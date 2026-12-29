@@ -1,5 +1,6 @@
 import { notFound } from "next/navigation"
 import { requireAdmin } from "@/lib/admin/guard"
+import { FINANCE_VIEW, hasAny } from "@/lib/admin/permissions"
 import { loadStaffNames } from "@/lib/admin/staff-names"
 import { AdminShell } from "@/components/admin/admin-shell"
 import { OrderSheet, type OrderLine, type OrderSheetOrder } from "@/components/admin/inventory/order-sheet"
@@ -20,7 +21,7 @@ export const dynamic = "force-dynamic"
 export default async function OrderDetailPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params
   if (!/^[0-9a-f-]{36}$/i.test(id)) notFound()
-  const { email, supabase } = await requireAdmin("orders.manage")
+  const { email, supabase, permissions } = await requireAdmin("orders.manage")
 
   const { data: order } = await supabase
     .from("purchase_orders")
@@ -34,7 +35,7 @@ export default async function OrderDetailPage({ params }: { params: Promise<{ id
   if (order.order_version === 2) {
     return (
       <AdminShell email={email}>
-        <SupplierOrder id={id} supabase={supabase} />
+        <SupplierOrder id={id} supabase={supabase} permissions={permissions} />
       </AdminShell>
     )
   }
@@ -127,6 +128,8 @@ export default async function OrderDetailPage({ params }: { params: Promise<{ id
           orderId={order.id}
           invoices={invoices}
           attachable={attachable}
+          canReview={hasAny(permissions, "invoices.approve")}
+          canOpen={hasAny(permissions, FINANCE_VIEW)}
           orderVendors={[...lineVendors].map(([vid, name]) => ({ id: vid, name })).sort((a, b) => a.name.localeCompare(b.name))}
           vendors={(allVendors ?? []) as { id: string; name: string }[]}
         />

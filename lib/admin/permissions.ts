@@ -9,9 +9,13 @@ export const PERMISSIONS = [
   "events.manage",
   "inventory.adjust",
   "invoices.pay",
+  "invoices.approve",
 ] as const
 
 export type Permission = (typeof PERMISSIONS)[number]
+
+/** Finance: checking and approving invoices, and paying them. */
+export const FINANCE_VIEW: Permission[] = ["invoices.approve", "invoices.pay"]
 
 /** Anyone who can see any part of the inventory workflow. */
 export const INVENTORY_VIEW: Permission[] = ["inventory.count", "inventory.manage", "orders.manage"]

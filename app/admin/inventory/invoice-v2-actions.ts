@@ -38,7 +38,7 @@ export async function updateInvoiceExtras(input: unknown): Promise<Result> {
     .safeParse(input)
   if (!parsed.success) return invalid(parsed.error)
   const d = parsed.data
-  return call("orders.manage", "update_invoice_v2_fields", {
+  return call("invoices.approve", "update_invoice_v2_fields", {
     p_invoice_id: d.invoiceId,
     p_due_date: d.dueDate,
     p_freight: d.freight,
@@ -51,49 +51,49 @@ export async function updateInvoiceExtras(input: unknown): Promise<Result> {
 export async function linkInvoiceOrder(input: unknown): Promise<Result> {
   const parsed = z.object({ invoiceId: uuid, orderId: uuid }).safeParse(input)
   if (!parsed.success) return invalid(parsed.error)
-  return call("orders.manage", "link_invoice_po", { p_invoice_id: parsed.data.invoiceId, p_po_id: parsed.data.orderId })
+  return call("invoices.approve", "link_invoice_po", { p_invoice_id: parsed.data.invoiceId, p_po_id: parsed.data.orderId })
 }
 
 export async function unlinkInvoiceOrder(input: unknown): Promise<Result> {
   const parsed = z.object({ invoiceId: uuid, orderId: uuid }).safeParse(input)
   if (!parsed.success) return invalid(parsed.error)
-  return call("orders.manage", "unlink_invoice_po", { p_invoice_id: parsed.data.invoiceId, p_po_id: parsed.data.orderId })
+  return call("invoices.approve", "unlink_invoice_po", { p_invoice_id: parsed.data.invoiceId, p_po_id: parsed.data.orderId })
 }
 
 export async function refreshInvoiceFlags(invoiceId: unknown): Promise<Result> {
   const parsed = uuid.safeParse(invoiceId)
   if (!parsed.success) return invalid(parsed.error)
-  return call("orders.manage", "refresh_invoice_flags", { p_invoice_id: parsed.data })
+  return call("invoices.approve", "refresh_invoice_flags", { p_invoice_id: parsed.data })
 }
 
 export async function resolveInvoiceFlag(input: unknown): Promise<Result> {
   const parsed = z.object({ flagId: uuid, note }).safeParse(input)
   if (!parsed.success) return invalid(parsed.error)
-  return call("orders.manage", "resolve_invoice_flag", { p_flag_id: parsed.data.flagId, p_note: parsed.data.note })
+  return call("invoices.approve", "resolve_invoice_flag", { p_flag_id: parsed.data.flagId, p_note: parsed.data.note })
 }
 
 export async function confirmNotDuplicate(input: unknown): Promise<Result> {
   const parsed = z.object({ flagId: uuid, note }).safeParse(input)
   if (!parsed.success) return invalid(parsed.error)
-  return call("orders.manage", "confirm_not_duplicate", { p_flag_id: parsed.data.flagId, p_reason: parsed.data.note })
+  return call("invoices.approve", "confirm_not_duplicate", { p_flag_id: parsed.data.flagId, p_reason: parsed.data.note })
 }
 
 export async function reopenInvoiceFlag(flagId: unknown): Promise<Result> {
   const parsed = uuid.safeParse(flagId)
   if (!parsed.success) return invalid(parsed.error)
-  return call("orders.manage", "reopen_invoice_flag", { p_flag_id: parsed.data })
+  return call("invoices.approve", "reopen_invoice_flag", { p_flag_id: parsed.data })
 }
 
 export async function disputeInvoice(input: unknown): Promise<Result> {
   const parsed = z.object({ invoiceId: uuid, reason: note }).safeParse(input)
   if (!parsed.success) return invalid(parsed.error)
-  return call("orders.manage", "dispute_invoice", { p_invoice_id: parsed.data.invoiceId, p_reason: parsed.data.reason })
+  return call("invoices.approve", "dispute_invoice", { p_invoice_id: parsed.data.invoiceId, p_reason: parsed.data.reason })
 }
 
 export async function endInvoiceDispute(invoiceId: unknown): Promise<Result> {
   const parsed = uuid.safeParse(invoiceId)
   if (!parsed.success) return invalid(parsed.error)
-  return call("orders.manage", "end_invoice_dispute", { p_invoice_id: parsed.data })
+  return call("invoices.approve", "end_invoice_dispute", { p_invoice_id: parsed.data })
 }
 
 export async function recordInvoicePayment(input: unknown): Promise<Result> {

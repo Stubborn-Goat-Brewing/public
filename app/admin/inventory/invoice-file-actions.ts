@@ -32,7 +32,7 @@ export async function createManualInvoice(input: unknown): Promise<Result> {
     .safeParse(input)
   if (!parsed.success) return invalid(parsed.error)
   const d = parsed.data
-  const session = await getAdminSession("orders.manage")
+  const session = await getAdminSession(["orders.manage", "invoices.approve"])
   if (!session) return UNAUTHORIZED
   const { data, error } = await session.supabase.rpc("create_invoice", {
     p_vendor_id: d.vendorId,

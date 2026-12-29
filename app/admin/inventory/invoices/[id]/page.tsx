@@ -13,7 +13,7 @@ import {
   type OrderRef,
   type PaymentHistoryEntry,
 } from "@/components/admin/inventory/invoice-controls"
-import { hasAny } from "@/lib/admin/permissions"
+import { FINANCE_VIEW, hasAny } from "@/lib/admin/permissions"
 import { CONTAINER_SIZES, formatCountDate, formatDateTime } from "@/lib/inventory/format"
 import type { QuickAddCatalog } from "@/components/admin/inventory/quick-add-product-dialog"
 import {
@@ -85,7 +85,7 @@ export const dynamic = "force-dynamic"
 export default async function InvoicePage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params
   if (!/^[0-9a-f-]{36}$/i.test(id)) notFound()
-  const { email, supabase, permissions } = await requireAdmin("orders.manage")
+  const { email, supabase, permissions } = await requireAdmin(FINANCE_VIEW)
 
   const { data: invoice } = await supabase
     .from("invoices")

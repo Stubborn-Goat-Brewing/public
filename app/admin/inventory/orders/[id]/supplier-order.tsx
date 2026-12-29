@@ -1,5 +1,6 @@
 import { notFound } from "next/navigation"
 import type { AdminSession } from "@/lib/admin/guard"
+import { FINANCE_VIEW, hasAny } from "@/lib/admin/permissions"
 import { loadStaffNames } from "@/lib/admin/staff-names"
 import {
   SupplierOrderView,
@@ -42,7 +43,15 @@ function toProduct(p: ProductRow): PoProduct {
   }
 }
 
-export async function SupplierOrder({ id, supabase }: { id: string; supabase: AdminSession["supabase"] }) {
+export async function SupplierOrder({
+  id,
+  supabase,
+  permissions,
+}: {
+  id: string
+  supabase: AdminSession["supabase"]
+  permissions: AdminSession["permissions"]
+}) {
   const { data: order } = await supabase
     .from("purchase_orders")
     .select(
@@ -214,6 +223,8 @@ export async function SupplierOrder({ id, supabase }: { id: string; supabase: Ad
           orderId={order.id}
           invoices={invoices}
           attachable={attachable}
+          canReview={hasAny(permissions, "invoices.approve")}
+          canOpen={hasAny(permissions, FINANCE_VIEW)}
           orderVendors={order.vendor_id && vendor ? [{ id: order.vendor_id, name: vendor.name }] : []}
           vendors={(allVendors ?? []) as { id: string; name: string }[]}
         />

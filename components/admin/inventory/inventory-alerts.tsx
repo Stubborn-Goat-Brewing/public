@@ -1,8 +1,8 @@
 import Link from "next/link"
 import type { SupabaseClient } from "@supabase/supabase-js"
-import { AlertTriangle, CalendarClock, PackageX, Receipt } from "lucide-react"
-import { hasAny, type Permission } from "@/lib/admin/permissions"
-import { expiryRows, invoiceFollowUpRows, lowStockRows, overdueRoutineRows } from "@/lib/inventory/reports"
+import { AlertTriangle, CalendarClock, PackageX } from "lucide-react"
+import type { Permission } from "@/lib/admin/permissions"
+import { expiryRows, lowStockRows, overdueRoutineRows } from "@/lib/inventory/reports"
 
 type Alert = { key: string; label: string; detail: string; href: string; tone: "urgent" | "warn"; icon: typeof AlertTriangle }
 
@@ -16,20 +16,16 @@ async function safe<T>(p: Promise<T>, fallback: T) {
 
 export async function InventoryAlerts({ supabase, permissions }: { supabase: SupabaseClient; permissions: readonly Permission[] }) {
   const ctx = { supabase, locationId: null, rangeDays: 90 as const }
-  const canOrders = hasAny(permissions, "orders.manage")
 
-  const [low, expiry, overdue, invoices] = await Promise.all([
+  const [low, expiry, overdue] = await Promise.all([
     safe(lowStockRows(ctx), []),
     safe(expiryRows(ctx), []),
     safe(overdueRoutineRows(ctx), []),
-    canOrders ? safe(invoiceFollowUpRows(supabase), []) : Promise.resolve([]),
   ])
 
   const out = low.filter((r) => r.status === "Out").length
   const lowOnly = low.length - out
   const expired = expiry.filter((r) => r.days_left < 0).length
-  const overdueInvoices = invoices.filter((r) => r.overdueDays !== null).length
-  const flagged = invoices.filter((r) => r.flagCount > 0).length
 
   const alerts: Alert[] = []
   if (low.length)
@@ -58,15 +54,6 @@ export async function InventoryAlerts({ supabase, permissions }: { supabase: Sup
       href: "/admin/inventory/reports?r=overdue",
       tone: "warn",
       icon: CalendarClock,
-    })
-  if (overdueInvoices || flagged)
-    alerts.push({
-      key: "invoices",
-      label: overdueInvoices ? `${overdueInvoices} invoice${overdueInvoices === 1 ? "" : "s"} past due` : `${flagged} invoice${flagged === 1 ? "" : "s"} flagged`,
-      detail: overdueInvoices && flagged ? `${flagged} with open flags` : overdueInvoices ? "Unpaid after the due date" : "Resolve before approving",
-      href: "/admin/inventory/reports?r=invoices",
-      tone: overdueInvoices ? "urgent" : "warn",
-      icon: Receipt,
     })
 
   if (!alerts.length) return null
