@@ -31,6 +31,9 @@ async function callbackUrl(clientOrigin: string | null): Promise<string> {
   const proto = h.get("x-forwarded-proto") ?? "https"
   const own = `${proto}://${host}/auth/callback`
   if (host.endsWith(".v0.build")) return own
+  // Real Vercel deployments (production and branch previews) must return to
+  // themselves; the v0 redirect proxy would drop the code.
+  if (process.env.VERCEL_ENV === "production" || process.env.VERCEL_ENV === "preview") return own
   return process.env.NEXT_PUBLIC_DEV_SUPABASE_REDIRECT_URL ?? own
 }
 
