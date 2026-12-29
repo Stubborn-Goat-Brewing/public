@@ -5,7 +5,8 @@ import { loadStaffNames } from "@/lib/admin/staff-names"
 import { AdminShell } from "@/components/admin/admin-shell"
 import { InventoryHeader } from "@/components/admin/inventory/inventory-subnav"
 import { InventoryAlerts } from "@/components/admin/inventory/inventory-alerts"
-import { StartInventoryButton } from "@/components/admin/inventory/start-count-button"
+import { StartInventoryButton, type StartableChecklist } from "@/components/admin/inventory/start-count-button"
+import { hasAny } from "@/lib/admin/permissions"
 import { Button } from "@/components/ui/button"
 import { formatCountDate } from "@/lib/inventory/format"
 
@@ -31,10 +32,50 @@ interface CountSummary {
   inventory_count_lines: { on_hand: number | null; qty_base: number | null }[]
 }
 
+interface RunRow {
+  id: string
+  due_on: string
+  routine: { id: string; name: string; routine_type: "check" | "count"; location_id: number; is_active: boolean } | null
+}
+
+/** Open count runs per location, overdue first. A run is overdue once a newer run of the same routine exists. */
+function openCountChecklists(runs: RunRow[]) {
+  const counts = runs.filter((r) => r.routine?.routine_type === "count" && r.routine.is_active)
+  const latestDue = new Map<string, string>()
+  for (const r of counts) {
+    const prev = latestDue.get(r.routine!.id)
+    if (!prev || prev < r.due_on) latestDue.set(r.routine!.id, r.due_on)
+  }
+  const byLocation = new Map<number, StartableChecklist[]>()
+  for (const r of counts) {
+    const list = byLocation.get(r.routine!.location_id) ?? []
+    list.push({
+      runId: r.id,
+      name: r.routine!.name,
+      dueOn: r.due_on,
+      overdue: r.due_on < latestDue.get(r.routine!.id)!,
+    })
+    byLocation.set(r.routine!.location_id, list)
+  }
+  for (const list of byLocation.values()) {
+    list.sort((a, b) => Number(b.overdue) - Number(a.overdue) || a.dueOn.localeCompare(b.dueOn))
+  }
+  return byLocation
+}
+
 export default async function InventoryOverviewPage() {
   const { email, supabase, permissions } = await requireAdmin(["inventory.count", "inventory.manage", "orders.manage"])
 
-  const [locationsRes, draftsRes, recentRes] = await Promise.all([
+  const canCount = hasAny(permissions, "inventory.count")
+  const { data: activeLocations } = await supabase.from("locations").select("id").eq("is_active", true)
+  // Creates this period's checklist runs; idempotent, matching the Checklists page.
+  if (canCount) {
+    await Promise.all(
+      (activeLocations ?? []).map((l) => supabase.rpc("ensure_routine_runs", { p_location_id: l.id })),
+    )
+  }
+
+  const [locationsRes, draftsRes, recentRes, runsRes] = await Promise.all([
     supabase.from("locations").select("id, name").eq("is_active", true).order("sort_order"),
     supabase
       .from("inventory_counts")
@@ -47,7 +88,15 @@ export default async function InventoryOverviewPage() {
       .order("count_date", { ascending: false })
       .order("submitted_at", { ascending: false })
       .limit(50),
+    supabase
+      .from("routine_runs")
+      .select("id, due_on, completed_at, skipped_at, routine:count_routines(id, name, routine_type, location_id, is_active)")
+      .is("completed_at", null)
+      .is("skipped_at", null)
+      .order("due_on", { ascending: true })
+      .limit(200),
   ])
+  const checklistsByLocation = openCountChecklists((runsRes.data ?? []) as unknown as RunRow[])
 
   const locations = (locationsRes.data ?? []) as LocationRow[]
   const drafts = (draftsRes.data ?? []) as CountSummary[]
@@ -66,6 +115,7 @@ export default async function InventoryOverviewPage() {
               id: l.id,
               name: l.name,
               draftId: drafts.find((d) => d.location_id === l.id)?.id ?? null,
+              checklists: checklistsByLocation.get(l.id) ?? [],
             }))}
           />
         }
