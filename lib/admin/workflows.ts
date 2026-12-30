@@ -109,6 +109,7 @@ export const SETTINGS_SECTION: AdminWorkflow = {
     { href: "/admin/settings/users", label: "Users", permission: ["users.manage"] },
     { href: "/admin/settings/roles", label: "Roles", permission: ["users.manage"] },
     { href: "/admin/settings/company", label: "Company", permission: ["settings.manage"] },
+    { href: "/admin/settings/hours", label: "Hours & Closures", permission: ["hours.manage"] },
     { href: "/admin/settings/history", label: "Change History", permission: ["audit.view"] },
   ],
 }

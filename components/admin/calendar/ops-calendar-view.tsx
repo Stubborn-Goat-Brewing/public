@@ -1,5 +1,5 @@
 import Link from "next/link"
-import { Ban, CalendarDays, ClipboardCheck, Wrench, type LucideIcon } from "lucide-react"
+import { Ban, CalendarDays, ClipboardCheck, Clock, Moon, Wrench, type LucideIcon } from "lucide-react"
 import { cn } from "@/lib/utils"
 import { OPS_KIND_LABELS, OPS_STATE_LABELS, type OpsDay, type OpsEntry, type OpsKind } from "@/lib/ops/calendar"
 
@@ -64,22 +64,48 @@ function Entry({ entry, compact }: { entry: OpsEntry; compact?: boolean }) {
   )
 }
 
-function Closures({ day }: { day: OpsDay }) {
-  if (!day.closures.length) return null
+function DayHoursList({ day }: { day: OpsDay }) {
+  if (!day.hours.length) return null
   return (
-    <ul className="flex flex-col gap-1">
-      {day.closures.map((c) => (
-        <li
-          key={c.id}
-          className="flex items-center gap-1.5 rounded-md bg-foreground px-2 py-1 text-xs font-medium text-background"
-        >
-          <Ban aria-hidden className="size-3.5 shrink-0" />
-          <span className="truncate">
-            Closed: {c.name}
-            {c.location ? ` (${c.location})` : null}
-          </span>
-        </li>
-      ))}
+    <ul aria-label="Hours" className="flex flex-col gap-1">
+      {day.hours.map((h) => {
+        const where = h.location ? `${h.location}: ` : ""
+        if (h.kind === "closure") {
+          return (
+            <li
+              key={h.key}
+              title={`${where}Closed – ${h.label}`}
+              className="flex items-center gap-1.5 rounded-md bg-foreground px-2 py-1 text-xs font-medium text-background"
+            >
+              <Ban aria-hidden className="size-3.5 shrink-0" />
+              <span className="truncate">
+                {where}Closed: {h.label}
+              </span>
+            </li>
+          )
+        }
+        return (
+          <li
+            key={h.key}
+            title={`${where}${h.kind === "open" ? `Open ${h.label}` : "Closed"}`}
+            className={cn(
+              "flex items-center gap-1.5 px-0.5 text-xs",
+              h.kind === "open" ? "text-foreground" : "font-medium text-muted-foreground",
+            )}
+          >
+            {h.kind === "open" ? (
+              <Clock aria-hidden className="size-3.5 shrink-0 text-muted-foreground" />
+            ) : (
+              <Moon aria-hidden className="size-3.5 shrink-0" />
+            )}
+            <span className="truncate">
+              {h.location ? <span className="text-muted-foreground">{where}</span> : null}
+              {h.kind === "open" ? <span className="sr-only">Open </span> : null}
+              {h.label}
+            </span>
+          </li>
+        )
+      })}
     </ul>
   )
 }
@@ -104,7 +130,7 @@ export function OpsCalendarView({ view, days, label }: { view: "week" | "month";
             aria-label={dayLabel(day)}
             className={cn(
               "flex min-h-40 min-w-0 flex-col gap-2 border-b border-border p-2 last:border-b-0 md:border-b-0 md:border-r md:last:border-r-0",
-              day.closures.length > 0 && "bg-muted/60",
+              day.allClosed && "bg-muted/60",
             )}
           >
             <div className="flex items-baseline gap-1.5">
@@ -118,7 +144,7 @@ export function OpsCalendarView({ view, days, label }: { view: "week" | "month";
                 {day.dayLabel}
               </span>
             </div>
-            <Closures day={day} />
+            <DayHoursList day={day} />
             {day.entries.length ? (
               <ul className="flex flex-col gap-1">
                 {day.entries.map((e) => (
@@ -127,7 +153,7 @@ export function OpsCalendarView({ view, days, label }: { view: "week" | "month";
                   </li>
                 ))}
               </ul>
-            ) : day.closures.length ? null : (
+            ) : day.allClosed ? null : (
               <p className="text-xs text-muted-foreground">Nothing scheduled</p>
             )}
           </li>
@@ -149,7 +175,7 @@ export function OpsCalendarView({ view, days, label }: { view: "week" | "month";
       <ol aria-label={label} className="grid grid-cols-1 md:grid-cols-7">
         {days.map((day) => {
           const hidden = day.entries.length - MONTH_LIMIT
-          const isEmpty = !day.entries.length && !day.closures.length
+          const isEmpty = !day.entries.length && !day.hours.some((h) => h.kind === "closure")
           return (
             <li
               key={day.iso}
@@ -157,7 +183,7 @@ export function OpsCalendarView({ view, days, label }: { view: "week" | "month";
               className={cn(
                 "flex min-w-0 flex-col gap-1 border-b border-border p-1.5 md:min-h-32 md:border-r md:[&:nth-child(7n)]:border-r-0",
                 !day.inMonth && "bg-muted/40",
-                day.closures.length > 0 && "bg-muted/60",
+                day.allClosed && "bg-muted/60",
                 isEmpty && "hidden md:flex",
               )}
             >
@@ -172,7 +198,7 @@ export function OpsCalendarView({ view, days, label }: { view: "week" | "month";
                 {day.dayLabel}
                 <span className="sr-only">, open week</span>
               </Link>
-              <Closures day={day} />
+              <DayHoursList day={day} />
               <ul className="flex flex-col gap-1">
                 {day.entries.slice(0, MONTH_LIMIT).map((e) => (
                   <li key={e.key}>

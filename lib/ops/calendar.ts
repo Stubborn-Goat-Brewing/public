@@ -1,3 +1,5 @@
+import { formatSpan, type HoursRow } from "@/lib/ops/hours"
+
 export type OpsKind = "event" | "checklist" | "service"
 
 export type OpsState = "done" | "overdue" | "today" | "open" | "skipped" | "scheduled" | "cancelled"
@@ -17,9 +19,13 @@ export interface OpsEntry {
   sortKey: string
 }
 
-export interface Closure {
-  id: string
-  name: string
+/** One location's status for a day: open with hours, closed for the weekday, or a named closure. */
+export interface DayHours {
+  key: string
+  kind: "open" | "closed" | "closure"
+  /** Hours span, "Closed", or the closure name. */
+  label: string
+  /** Location name when the calendar shows every location; null for a single location or company-wide closure. */
   location: string | null
 }
 
@@ -30,7 +36,9 @@ export interface OpsDay {
   isToday: boolean
   inMonth: boolean
   weekHref: string
-  closures: Closure[]
+  hours: DayHours[]
+  /** Every location shown is closed (closure or regular day off). */
+  allClosed: boolean
   entries: OpsEntry[]
 }
 
@@ -113,20 +121,39 @@ export function formatClosureSpan(startsOn: string, endsOn: string) {
   return startsOn === endsOn ? formatShortDate(startsOn) : `${formatShortDate(startsOn)} – ${formatShortDate(endsOn)}`
 }
 
-/** Closures covering `iso` that apply to the location filter (null = every location). */
-export function closuresOn(rows: ClosedDayRow[], iso: string, locationId: number | null, locationName: (id: number) => string) {
-  return rows
-    .filter(
-      (r) =>
-        r.starts_on <= iso &&
-        r.ends_on >= iso &&
-        (locationId === null || r.location_id === null || r.location_id === locationId),
+/**
+ * What each in-scope location is doing on `iso`: a holiday/closure, its regular hours, or closed for the weekday.
+ * Locations with no hours configured are left out unless a closure applies to them.
+ */
+export function hoursOn(
+  iso: string,
+  sites: { id: number; name: string }[],
+  hoursByLocation: Map<number, HoursRow[]>,
+  closures: ClosedDayRow[],
+  labelLocations: boolean,
+): DayHours[] {
+  const covering = closures.filter((r) => r.starts_on <= iso && r.ends_on >= iso)
+  const everywhere = covering.filter((r) => r.location_id === null)
+  if (everywhere.length) {
+    return everywhere.map((r) => ({ key: r.id, kind: "closure", label: r.name, location: null }))
+  }
+  const weekday = utcDate(iso).getUTCDay()
+  const out: DayHours[] = []
+  for (const site of sites) {
+    const location = labelLocations ? site.name : null
+    const closure = covering.find((r) => r.location_id === site.id)
+    if (closure) {
+      out.push({ key: `${closure.id}-${site.id}`, kind: "closure", label: closure.name, location })
+      continue
+    }
+    const rows = hoursByLocation.get(site.id)
+    if (!rows?.length) continue
+    const row = rows.find((r) => r.weekday === weekday)
+    out.push(
+      row
+        ? { key: `hours-${site.id}`, kind: "open", label: formatSpan(row.opens_at, row.closes_at), location }
+        : { key: `hours-${site.id}`, kind: "closed", label: "Closed", location },
     )
-    .map(
-      (r): Closure => ({
-        id: r.id,
-        name: r.name,
-        location: r.location_id === null ? null : locationName(r.location_id),
-      }),
-    )
+  }
+  return out
 }

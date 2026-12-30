@@ -5,7 +5,6 @@ import { COUNTS_VIEW, FINANCE_VIEW, INVENTORY_VIEW, hasAny } from "@/lib/admin/p
 import { AdminShell } from "@/components/admin/admin-shell"
 import { Button } from "@/components/ui/button"
 import { OpsCalendarView } from "@/components/admin/calendar/ops-calendar-view"
-import { ClosedDaysPanel } from "@/components/admin/calendar/closed-days-panel"
 import { CalendarFilters } from "@/components/admin/calendar/calendar-filters"
 import { fetchCalendarData } from "@/lib/events/fetch"
 import { formatEventTime } from "@/lib/events/types"
@@ -22,9 +21,9 @@ import {
 } from "@/lib/inventory/routines"
 import { SERVICE_SELECT, scheduledDates, type ServiceVisit, type VendorService } from "@/lib/inventory/services"
 import {
-  closuresOn,
   daysBetween,
   formatRange,
+  hoursOn,
   lastDayOfMonth,
   shiftMonth,
   sortEntries,
@@ -33,6 +32,7 @@ import {
   type OpsDay,
   type OpsEntry,
 } from "@/lib/ops/calendar"
+import type { HoursRow } from "@/lib/ops/hours"
 
 export const metadata = {
   title: "Operations Calendar | Admin",
@@ -78,7 +78,7 @@ export default async function OpsCalendarPage({
   const canRunChecklists = hasAny(permissions, "inventory.count")
   const canServices = hasAny(permissions, [...INVENTORY_VIEW, ...FINANCE_VIEW])
   const canEditEvents = hasAny(permissions, "events.manage")
-  const canManageClosures = hasAny(permissions, "settings.manage")
+  const canManageHours = hasAny(permissions, "hours.manage")
   const today = todayInBarTz()
 
   const isMonth = params.view === "month"
@@ -99,7 +99,7 @@ export default async function OpsCalendarPage({
   const runsUntil = rangeEnd > today ? rangeEnd : today
   const visitWindow = `and(due_on.gte.${rangeStart},due_on.lte.${rangeEnd}),and(due_on.is.null,done_on.gte.${rangeStart},done_on.lte.${rangeEnd})`
 
-  const [events, closures, upcomingClosures, staffRes, roleRes, runsRes, routinesRes, servicesRes, visitsRes] =
+  const [events, closures, hoursRes, staffRes, roleRes, runsRes, routinesRes, servicesRes, visitsRes] =
     await Promise.all([
       fetchCalendarData(rangeStart, rangeEnd).then(
         (d) => d.events,
@@ -110,12 +110,7 @@ export default async function OpsCalendarPage({
         .select("id, location_id, starts_on, ends_on, name, notes")
         .lte("starts_on", rangeEnd)
         .gte("ends_on", rangeStart),
-      supabase
-        .from("closed_days")
-        .select("id, location_id, starts_on, ends_on, name, notes")
-        .gte("ends_on", today)
-        .order("starts_on")
-        .limit(50),
+      supabase.from("location_hours").select("location_id, weekday, opens_at, closes_at"),
       canChecklists ? supabase.rpc("assignable_staff") : null,
       canChecklists ? supabase.from("staff_roles").select("key, name") : null,
       canChecklists
@@ -143,6 +138,13 @@ export default async function OpsCalendarPage({
     ])
 
   const closureRows = (closures.data ?? []) as ClosedDayRow[]
+  const hoursByLocation = new Map<number, HoursRow[]>()
+  for (const h of (hoursRes.data ?? []) as (HoursRow & { location_id: number })[]) {
+    const list = hoursByLocation.get(h.location_id)
+    if (list) list.push(h)
+    else hoursByLocation.set(h.location_id, [h])
+  }
+  const scopedSites = sites.filter((s) => inScope(s.id))
   const entriesByDay = new Map<string, OpsEntry[]>()
   const push = (iso: string, entry: OpsEntry) => {
     if (iso < rangeStart || iso > rangeEnd) return
@@ -286,6 +288,7 @@ export default async function OpsCalendarPage({
   const days: OpsDay[] = Array.from({ length: dayCount }, (_, i) => {
     const iso = addDaysIso(rangeStart, i)
     const date = utcDate(iso)
+    const hours = hoursOn(iso, scopedSites, hoursByLocation, closureRows, showLocation)
     return {
       iso,
       weekday: date.toLocaleDateString("en-US", { weekday: "short", timeZone: "UTC" }),
@@ -293,7 +296,8 @@ export default async function OpsCalendarPage({
       isToday: iso === today,
       inMonth: !isMonth || iso.startsWith(monthKey),
       weekHref: buildHref({ week: weekStartIso(iso), location: locationId }),
-      closures: closuresOn(closureRows, iso, locationId, nameOf),
+      hours,
+      allClosed: hours.length > 0 && hours.every((h) => h.kind !== "open"),
       entries: sortEntries(entriesByDay.get(iso) ?? []),
     }
   })
@@ -312,6 +316,7 @@ export default async function OpsCalendarPage({
   const scopeLabel = locationId === null ? "All locations" : nameOf(locationId)
 
   const layers = [
+    "operating hours",
     "events",
     canChecklists ? "checklists" : null,
     canServices ? "vendor service visits" : null,
@@ -371,15 +376,15 @@ export default async function OpsCalendarPage({
 
       <OpsCalendarView view={isMonth ? "month" : "week"} days={days} label={`${scopeLabel}, ${title}`} />
 
-      <ClosedDaysPanel
-        closures={((upcomingClosures.data ?? []) as ClosedDayRow[]).map((c) => ({
-          ...c,
-          locationName: c.location_id === null ? null : nameOf(c.location_id),
-        }))}
-        locations={sites}
-        canManage={canManageClosures}
-        today={today}
-      />
+      {canManageHours ? (
+        <p className="mt-4 text-sm text-muted-foreground">
+          Hours and closed days are managed in{" "}
+          <Link href="/admin/settings/hours" className="font-medium text-foreground underline-offset-4 hover:underline">
+            Settings &rsaquo; Hours &amp; Closures
+          </Link>
+          .
+        </p>
+      ) : null}
     </AdminShell>
   )
 }

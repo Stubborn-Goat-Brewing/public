@@ -17,7 +17,7 @@ import {
   DialogTitle,
   DialogTrigger,
 } from "@/components/ui/dialog"
-import { deleteClosedDay, saveClosedDay } from "@/app/admin/calendar/actions"
+import { deleteClosedDay, saveClosedDay } from "@/app/admin/settings/hours-actions"
 import { formatClosureSpan, type ClosedDayRow } from "@/lib/ops/calendar"
 
 type ClosureItem = ClosedDayRow & { locationName: string | null }
@@ -35,7 +35,7 @@ export function ClosedDaysPanel({
   locations,
   canManage,
   today,
-  className = "mt-10 flex flex-col gap-4",
+  className = "flex flex-col gap-4",
 }: Props) {
   const router = useRouter()
   const [pendingId, setPendingId] = useState<string | null>(null)
