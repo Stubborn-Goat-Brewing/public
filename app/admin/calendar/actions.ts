@@ -8,6 +8,7 @@ type Result = { ok: boolean; error?: string }
 
 const DENIED: Result = { ok: false, error: "You do not have permission to do that, or your session expired." }
 const CALENDAR_PATH = "/admin/calendar"
+const COMPANY_PATH = "/admin/settings/company"
 const isoDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Pick a valid date.")
 
 const closedDaySchema = z
@@ -45,6 +46,7 @@ export async function saveClosedDay(input: unknown): Promise<Result> {
   })
   if (error) return { ok: false, error: error.code === "23514" ? "One of the values is out of range." : error.message }
   revalidatePath(CALENDAR_PATH)
+  revalidatePath(COMPANY_PATH)
   return { ok: true }
 }
 
@@ -60,5 +62,6 @@ export async function deleteClosedDay(id: unknown): Promise<Result> {
   if (error) return { ok: false, error: error.message }
   if (!count) return { ok: false, error: "That closure was already removed." }
   revalidatePath(CALENDAR_PATH)
+  revalidatePath(COMPANY_PATH)
   return { ok: true }
 }

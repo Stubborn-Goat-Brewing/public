@@ -63,7 +63,7 @@ export async function saveLocation(input: unknown): Promise<Result> {
     eventsRenamed = true
   }
 
-  revalidatePath("/admin/settings/locations")
+  revalidatePath("/admin/settings/company")
   revalidatePath("/admin/inventory", "layout")
   revalidatePath("/admin/events", "layout")
   if (eventsRenamed) {

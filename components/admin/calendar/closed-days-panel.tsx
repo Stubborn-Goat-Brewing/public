@@ -27,9 +27,16 @@ interface Props {
   locations: { id: number; name: string }[]
   canManage: boolean
   today: string
+  className?: string
 }
 
-export function ClosedDaysPanel({ closures, locations, canManage, today }: Props) {
+export function ClosedDaysPanel({
+  closures,
+  locations,
+  canManage,
+  today,
+  className = "mt-10 flex flex-col gap-4",
+}: Props) {
   const router = useRouter()
   const [pendingId, setPendingId] = useState<string | null>(null)
   const [, startTransition] = useTransition()
@@ -49,7 +56,7 @@ export function ClosedDaysPanel({ closures, locations, canManage, today }: Props
   }
 
   return (
-    <section aria-labelledby="closed-days-heading" className="mt-10 flex flex-col gap-4">
+    <section aria-labelledby="closed-days-heading" className={className}>
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div className="flex flex-col gap-1">
           <h2 id="closed-days-heading" className="text-lg font-semibold text-foreground">

@@ -2,7 +2,7 @@
 
 import { useState, useTransition } from "react"
 import { useRouter } from "next/navigation"
-import { Pencil, Plus } from "lucide-react"
+import { Clock, Pencil, Plus } from "lucide-react"
 import { toast } from "sonner"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
@@ -19,6 +19,8 @@ import {
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
 import { saveLocation } from "@/app/admin/settings/location-actions"
 import { DEFAULT_TIMEZONE, US_TIMEZONES, timezoneLabel } from "@/lib/admin/timezones"
+import { summarizeHours, type HoursRow } from "@/lib/ops/hours"
+import { LocationHoursDialog } from "@/components/admin/settings/location-hours-dialog"
 
 export interface LocationRecord {
   id: number
@@ -27,10 +29,12 @@ export interface LocationRecord {
   phone: string | null
   is_active: boolean
   timezone: string
+  hours?: HoursRow[]
 }
 
 export function LocationsTable({ locations }: { locations: LocationRecord[] }) {
   const [editing, setEditing] = useState<LocationRecord | "new" | null>(null)
+  const [editingHours, setEditingHours] = useState<LocationRecord | null>(null)
 
   return (
     <div className="flex flex-col gap-4">
@@ -48,6 +52,7 @@ export function LocationsTable({ locations }: { locations: LocationRecord[] }) {
               <TableHead>Location</TableHead>
               <TableHead>Address</TableHead>
               <TableHead>Phone</TableHead>
+              <TableHead>Hours</TableHead>
               <TableHead>Status</TableHead>
               <TableHead>
                 <span className="sr-only">Actions</span>
@@ -57,7 +62,7 @@ export function LocationsTable({ locations }: { locations: LocationRecord[] }) {
           <TableBody>
             {locations.length === 0 ? (
               <TableRow>
-                <TableCell colSpan={5} className="py-8 text-center text-muted-foreground">
+                <TableCell colSpan={6} className="py-8 text-center text-muted-foreground">
                   No locations yet.
                 </TableCell>
               </TableRow>
@@ -81,6 +86,20 @@ export function LocationsTable({ locations }: { locations: LocationRecord[] }) {
                     )}
                   </TableCell>
                   <TableCell>
+                    {l.hours?.length ? (
+                      <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-0.5 text-xs leading-relaxed">
+                        {summarizeHours(l.hours).map((g) => (
+                          <div key={g.days} className="contents">
+                            <dt className="font-medium text-foreground">{g.days}</dt>
+                            <dd className="whitespace-nowrap text-muted-foreground">{g.hours}</dd>
+                          </div>
+                        ))}
+                      </dl>
+                    ) : (
+                      <span className="text-xs text-muted-foreground">Not set</span>
+                    )}
+                  </TableCell>
+                  <TableCell>
                     <div className="flex flex-col gap-0.5">
                       <span
                         className={
@@ -94,7 +113,15 @@ export function LocationsTable({ locations }: { locations: LocationRecord[] }) {
                     </div>
                   </TableCell>
                   <TableCell>
-                    <div className="flex justify-end">
+                    <div className="flex justify-end gap-1">
+                      <Button
+                        size="icon"
+                        variant="ghost"
+                        onClick={() => setEditingHours(l)}
+                        aria-label={`Edit hours for ${l.name}`}
+                      >
+                        <Clock className="h-4 w-4" aria-hidden="true" />
+                      </Button>
                       <Button size="icon" variant="ghost" onClick={() => setEditing(l)} aria-label={`Edit ${l.name}`}>
                         <Pencil className="h-4 w-4" aria-hidden="true" />
                       </Button>
@@ -112,6 +139,15 @@ export function LocationsTable({ locations }: { locations: LocationRecord[] }) {
           key={editing === "new" ? "new" : editing.id}
           location={editing === "new" ? null : editing}
           onClose={() => setEditing(null)}
+        />
+      ) : null}
+
+      {editingHours ? (
+        <LocationHoursDialog
+          key={editingHours.id}
+          location={editingHours}
+          hours={editingHours.hours ?? []}
+          onClose={() => setEditingHours(null)}
         />
       ) : null}
     </div>
