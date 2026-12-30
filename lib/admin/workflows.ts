@@ -1,5 +1,5 @@
 import type { LucideIcon } from "lucide-react"
-import { BarChart3, CalendarDays, ClipboardList, Receipt, Settings, Truck } from "lucide-react"
+import { BarChart3, CalendarDays, CalendarRange, ClipboardList, Receipt, Settings, Truck } from "lucide-react"
 import { COUNTS_VIEW, FINANCE_VIEW, INVENTORY_VIEW, hasAny, type Permission } from "@/lib/admin/permissions"
 
 export interface WorkflowPage {
@@ -29,6 +29,14 @@ export interface AdminWorkflow {
  */
 export const ADMIN_WORKFLOWS: AdminWorkflow[] = [
   {
+    id: "calendar",
+    label: "Operations Calendar",
+    description: "See events, checklists, vendor service visits, and closed days for every location in one calendar.",
+    icon: CalendarRange,
+    home: "/admin/calendar",
+    pages: [{ href: "/admin/calendar", label: "Calendar" }],
+  },
+  {
     id: "events",
     label: "Manage Events",
     description: "Schedule and publish what's happening at the taproom, plus the artists and event types behind it.",
@@ -52,7 +60,7 @@ export const ADMIN_WORKFLOWS: AdminWorkflow[] = [
       { href: "/admin/inventory", label: "Overview", exact: true, permission: INVENTORY_VIEW },
       { href: "/admin/inventory/stock", label: "Stock", permission: INVENTORY_VIEW },
       { href: "/admin/inventory/counts", label: "Counts", permission: COUNTS_VIEW },
-      { href: "/admin/inventory/checklists", label: "Calendar", permission: COUNTS_VIEW },
+      { href: "/admin/inventory/checklists", label: "Checklists", permission: COUNTS_VIEW },
       { href: "/admin/inventory/products", label: "Products", permission: ["inventory.manage"] },
       { href: "/admin/inventory/setup", label: "Setup", permission: ["inventory.manage"] },
     ],
