@@ -25,10 +25,14 @@ import { suggestVendorCode } from "@/lib/inventory/sku"
 import {
   ACCOUNT_TYPE_LABELS,
   ACCOUNT_TYPES,
+  CONTACT_ROLE_LABELS,
+  CONTACT_ROLES,
   MAX_VENDOR_CONTACTS,
   ORDERING_METHOD_LABELS,
   ORDERING_METHODS,
+  vendorTypeLabel,
   type AccountType,
+  type ContactRole,
   type OrderingMethod,
   type Vendor,
 } from "@/lib/inventory/vendors"
@@ -37,16 +41,22 @@ import { cn } from "@/lib/utils"
 export type { Vendor }
 export type VendorWithCounts = Vendor & { product_count: number }
 
+type TypeFilter = "all" | "products" | "services"
+
 export function VendorsTable({ vendors }: { vendors: VendorWithCounts[] }) {
   const [query, setQuery] = useState("")
+  const [typeFilter, setTypeFilter] = useState<TypeFilter>("all")
   const [showInactive, setShowInactive] = useState(false)
   const [editing, setEditing] = useState<Vendor | "new" | null>(null)
 
   const filtered = vendors.filter((v) => {
     if (!showInactive && !v.is_active) return false
+    if (typeFilter === "products" && !v.provides_products) return false
+    if (typeFilter === "services" && !v.provides_services) return false
     const q = query.trim().toLowerCase()
-    const contactText = v.contacts.map((c) => `${c.name} ${c.email ?? ""}`).join(" ")
-    return !q || `${v.name} ${v.code} ${contactText}`.toLowerCase().includes(q)
+    if (!q) return true
+    const contactText = v.contacts.map((c) => `${c.name} ${c.company ?? ""} ${c.email ?? ""} ${c.phone ?? ""}`).join(" ")
+    return `${v.name} ${v.code} ${v.email ?? ""} ${v.phone ?? ""} ${contactText}`.toLowerCase().includes(q)
   })
 
   return (
@@ -62,6 +72,22 @@ export function VendorsTable({ vendors }: { vendors: VendorWithCounts[] }) {
             onChange={(e) => setQuery(e.target.value)}
             className="pl-8"
           />
+        </div>
+        <div role="group" aria-label="Vendor type" className="flex rounded-md border border-border p-0.5">
+          {(["all", "products", "services"] as const).map((t) => (
+            <button
+              key={t}
+              type="button"
+              aria-pressed={typeFilter === t}
+              onClick={() => setTypeFilter(t)}
+              className={cn(
+                "rounded px-3 py-1 text-sm transition-colors",
+                typeFilter === t ? "bg-secondary font-medium text-foreground" : "text-muted-foreground hover:text-foreground",
+              )}
+            >
+              {t === "all" ? "All" : t === "products" ? "Products" : "Services"}
+            </button>
+          ))}
         </div>
         <div className="flex items-center gap-2">
           <Switch id="show-inactive" checked={showInactive} onCheckedChange={setShowInactive} />
@@ -113,12 +139,18 @@ export function VendorsTable({ vendors }: { vendors: VendorWithCounts[] }) {
                           Inactive
                         </Badge>
                       ) : null}
+                      <span className="block text-xs text-muted-foreground">{vendorTypeLabel(v)}</span>
                     </TableCell>
                     <TableCell className="font-mono">{v.code}</TableCell>
                     <TableCell>
                       {primary ? (
                         <>
                           <span className="text-foreground">{primary.name}</span>
+                          {primary.roles.length > 0 ? (
+                            <span className="block text-xs text-muted-foreground">
+                              {primary.roles.map((r) => CONTACT_ROLE_LABELS[r]).join(", ")}
+                            </span>
+                          ) : null}
                           {primary.email ? (
                             <span className="block text-xs text-muted-foreground">{primary.email}</span>
                           ) : null}
@@ -126,17 +158,20 @@ export function VendorsTable({ vendors }: { vendors: VendorWithCounts[] }) {
                             <span className="block text-xs text-muted-foreground">{primary.phone}</span>
                           ) : null}
                           {others.length > 0 ? (
-                            <span className="block text-xs text-muted-foreground">
-                              +{others.length} more
-                            </span>
+                            <span className="block text-xs text-muted-foreground">+{others.length} more</span>
                           ) : null}
+                        </>
+                      ) : v.phone || v.email ? (
+                        <>
+                          {v.email ? <span className="block text-xs text-muted-foreground">{v.email}</span> : null}
+                          {v.phone ? <span className="block text-xs text-muted-foreground">{v.phone}</span> : null}
                         </>
                       ) : (
                         <span className="text-muted-foreground">—</span>
                       )}
                     </TableCell>
                     <TableCell>
-                      {v.ordering_method ? (
+                      {v.provides_products && v.ordering_method ? (
                         <>
                           <span className="text-foreground">{ORDERING_METHOD_LABELS[v.ordering_method]}</span>
                           {v.online_account_type ? (
@@ -195,12 +230,37 @@ export function EditVendorButton({ vendor }: { vendor: Vendor }) {
 interface ContactDraft {
   key: number
   name: string
+  title: string
+  company: string
   phone: string
   email: string
+  roles: ContactRole[]
 }
 
+type ContactTextField = "name" | "title" | "company" | "phone" | "email"
+
 let contactKey = 0
-const blankContact = (): ContactDraft => ({ key: ++contactKey, name: "", phone: "", email: "" })
+const blankContact = (roles: ContactRole[]): ContactDraft => ({
+  key: ++contactKey,
+  name: "",
+  title: "",
+  company: "",
+  phone: "",
+  email: "",
+  roles,
+})
+
+type TextField =
+  | "name"
+  | "code"
+  | "website"
+  | "phone"
+  | "email"
+  | "ordering_url"
+  | "account_number"
+  | "address"
+  | "ordering_notes"
+  | "notes"
 
 function VendorDialog({ vendor, onClose }: { vendor: Vendor | null; onClose: () => void }) {
   const router = useRouter()
@@ -210,6 +270,11 @@ function VendorDialog({ vendor, onClose }: { vendor: Vendor | null; onClose: () 
   const [form, setForm] = useState({
     name: vendor?.name ?? "",
     code: vendor?.code ?? "",
+    website: vendor?.website ?? "",
+    phone: vendor?.phone ?? "",
+    email: vendor?.email ?? "",
+    provides_products: vendor?.provides_products ?? true,
+    provides_services: vendor?.provides_services ?? false,
     ordering_url: vendor?.ordering_url ?? "",
     ordering_method: vendor?.ordering_method ?? null,
     online_account_type: vendor?.online_account_type ?? null,
@@ -220,26 +285,44 @@ function VendorDialog({ vendor, onClose }: { vendor: Vendor | null; onClose: () 
     is_active: vendor?.is_active ?? true,
   })
   const [contacts, setContacts] = useState<ContactDraft[]>(() =>
-    vendor?.contacts.length
-      ? vendor.contacts.map((c) => ({ key: ++contactKey, name: c.name, phone: c.phone ?? "", email: c.email ?? "" }))
-      : [],
+    (vendor?.contacts ?? []).map((c) => ({
+      key: ++contactKey,
+      name: c.name,
+      title: c.title ?? "",
+      company: c.company ?? "",
+      phone: c.phone ?? "",
+      email: c.email ?? "",
+      roles: c.roles,
+    })),
   )
   const hasStoredLogin = Boolean(vendor?.credential)
   const [editingLogin, setEditingLogin] = useState(!hasStoredLogin)
   const [login, setLogin] = useState({ username: "", password: "" })
 
-  const isShared = form.ordering_method === "online" && form.online_account_type === "shared"
+  const isOnline = form.provides_products && form.ordering_method === "online"
+  const isShared = isOnline && form.online_account_type === "shared"
 
-  const set =
-    (key: "name" | "code" | "ordering_url" | "account_number" | "address" | "ordering_notes" | "notes") =>
-    (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) =>
-      setForm((f) => ({ ...f, [key]: e.target.value }))
+  const set = (key: TextField) => (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) =>
+    setForm((f) => ({ ...f, [key]: e.target.value }))
 
-  const updateContact = (key: number, field: "name" | "phone" | "email", value: string) =>
+  const updateContact = (key: number, field: ContactTextField, value: string) =>
     setContacts((list) => list.map((c) => (c.key === key ? { ...c, [field]: value } : c)))
+
+  const toggleRole = (key: number, role: ContactRole) =>
+    setContacts((list) =>
+      list.map((c) =>
+        c.key === key
+          ? { ...c, roles: c.roles.includes(role) ? c.roles.filter((r) => r !== role) : [...c.roles, role] }
+          : c,
+      ),
+    )
 
   function submit(e: React.FormEvent) {
     e.preventDefault()
+    if (!form.provides_products && !form.provides_services) {
+      toast.error("Choose whether this vendor supplies products, provides services, or both.")
+      return
+    }
     const username = login.username.trim()
     if (isShared && editingLogin && username && !login.password && !hasStoredLogin) {
       toast.error("Enter the password for the shared account.")
@@ -249,7 +332,14 @@ function VendorDialog({ vendor, onClose }: { vendor: Vendor | null; onClose: () 
       const result = await saveVendor({
         id: savedId,
         ...form,
-        contacts: contacts.map(({ name, phone, email }) => ({ name, phone, email })),
+        contacts: contacts.map(({ name, title, company, phone, email, roles }) => ({
+          name,
+          title,
+          company,
+          phone,
+          email,
+          roles,
+        })),
         credentials: isShared && editingLogin && username ? { username, password: login.password } : null,
       })
       if (result?.id) setSavedId(result.id)
@@ -281,15 +371,16 @@ function VendorDialog({ vendor, onClose }: { vendor: Vendor | null; onClose: () 
   return (
     <Dialog open onOpenChange={(open) => !open && onClose()}>
       <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-2xl">
-        <form onSubmit={submit} className="flex flex-col gap-6">
+        <form onSubmit={submit} className="flex flex-col gap-8">
           <DialogHeader>
             <DialogTitle>{vendor ? `Edit ${vendor.name}` : "Add vendor"}</DialogTitle>
             <DialogDescription>
-              The company we buy from. Its two-letter code starts the Item ID of every new product sourced from it.
+              A company we buy products from or contract services with. Only the name is required.
             </DialogDescription>
           </DialogHeader>
 
-          <div className="flex flex-col gap-4">
+          <section aria-labelledby="v-details-heading" className="flex flex-col gap-4">
+            <SectionHeading id="v-details-heading">Vendor</SectionHeading>
             <div className="grid gap-4 sm:grid-cols-[1fr_8rem]">
               <Field id="v-name" label="Vendor name">
                 <Input
@@ -317,25 +408,67 @@ function VendorDialog({ vendor, onClose }: { vendor: Vendor | null; onClose: () 
                   }}
                 />
               </Field>
-            </div>
-            {vendor ? (
-              <p className="-mt-2 text-xs leading-relaxed text-muted-foreground">
-                Changing the code affects new Item IDs only. Existing products keep theirs until their vendor, category,
-                or name changes.
+              <p className="-mt-2 text-xs leading-relaxed text-muted-foreground sm:col-span-2">
+                The code starts the Item ID of every product sourced from this vendor.
+                {vendor ? " Changing it affects new Item IDs only." : ""}
               </p>
-            ) : null}
-          </div>
+            </div>
+
+            <fieldset className="flex flex-col gap-1.5">
+              <legend className="mb-1.5 text-sm font-medium leading-none text-foreground">What they do</legend>
+              <div className="grid gap-2 sm:grid-cols-2">
+                <CheckCard
+                  label="Supplies products"
+                  description="We order bar or kitchen products from them."
+                  checked={form.provides_products}
+                  onChange={(provides_products) => setForm((f) => ({ ...f, provides_products }))}
+                />
+                <CheckCard
+                  label="Provides services"
+                  description="Contracted work, like grease trap cleaning."
+                  checked={form.provides_services}
+                  onChange={(provides_services) => setForm((f) => ({ ...f, provides_services }))}
+                />
+              </div>
+            </fieldset>
+
+            <div className="grid gap-4 sm:grid-cols-2">
+              <Field id="v-website" label="Website" className="sm:col-span-2">
+                <Input
+                  id="v-website"
+                  type="url"
+                  inputMode="url"
+                  placeholder="https://"
+                  maxLength={300}
+                  value={form.website}
+                  onChange={set("website")}
+                />
+              </Field>
+              <Field id="v-phone" label="Main phone">
+                <Input id="v-phone" type="tel" autoComplete="off" maxLength={40} value={form.phone} onChange={set("phone")} />
+              </Field>
+              <Field id="v-email" label="Main email">
+                <Input id="v-email" type="email" autoComplete="off" maxLength={254} value={form.email} onChange={set("email")} />
+              </Field>
+              <Field id="v-address" label="Address" className="sm:col-span-2">
+                <Textarea id="v-address" rows={2} maxLength={500} value={form.address} onChange={set("address")} />
+              </Field>
+              <Field id="v-notes" label="Vendor notes" className="sm:col-span-2">
+                <Textarea id="v-notes" rows={2} maxLength={2000} value={form.notes} onChange={set("notes")} />
+              </Field>
+            </div>
+          </section>
 
           <section aria-labelledby="v-contacts-heading" className="flex flex-col gap-3">
             <div className="flex items-center justify-between gap-2">
-              <h3 id="v-contacts-heading" className="text-sm font-semibold text-foreground">
-                Contacts
-              </h3>
+              <SectionHeading id="v-contacts-heading">Contacts</SectionHeading>
               <Button
                 type="button"
                 variant="outline"
                 size="sm"
-                onClick={() => setContacts((list) => [...list, blankContact()])}
+                onClick={() =>
+                  setContacts((list) => [...list, blankContact(form.provides_products && list.length === 0 ? ["ordering"] : [])])
+                }
                 disabled={contacts.length >= MAX_VENDOR_CONTACTS}
               >
                 <UserPlus className="mr-1.5 h-4 w-4" aria-hidden="true" />
@@ -343,8 +476,8 @@ function VendorDialog({ vendor, onClose }: { vendor: Vendor | null; onClose: () 
               </Button>
             </div>
             {contacts.length === 0 ? (
-              <p className="rounded-md border border-dashed border-border p-3 text-sm text-muted-foreground">
-                No contacts yet. Add the sales rep or anyone else you deal with at this vendor.
+              <p className="rounded-md border border-dashed border-border p-3 text-sm leading-relaxed text-muted-foreground">
+                No contacts yet. Add the people you deal with, including outside sales reps you order through.
               </p>
             ) : (
               <ul className="flex flex-col gap-3">
@@ -366,7 +499,7 @@ function VendorDialog({ vendor, onClose }: { vendor: Vendor | null; onClose: () 
                           <X className="h-4 w-4" aria-hidden="true" />
                         </Button>
                       </div>
-                      <div className="grid gap-3 sm:grid-cols-3">
+                      <div className="grid gap-3 sm:grid-cols-2">
                         <Field id={`c-${c.key}-name`} label="Name">
                           <Input
                             id={`c-${c.key}-name`}
@@ -374,6 +507,14 @@ function VendorDialog({ vendor, onClose }: { vendor: Vendor | null; onClose: () 
                             maxLength={120}
                             value={c.name}
                             onChange={(e) => updateContact(c.key, "name", e.target.value)}
+                          />
+                        </Field>
+                        <Field id={`c-${c.key}-title`} label="Title">
+                          <Input
+                            id={`c-${c.key}-title`}
+                            maxLength={120}
+                            value={c.title}
+                            onChange={(e) => updateContact(c.key, "title", e.target.value)}
                           />
                         </Field>
                         <Field id={`c-${c.key}-phone`} label="Phone">
@@ -396,7 +537,21 @@ function VendorDialog({ vendor, onClose }: { vendor: Vendor | null; onClose: () 
                             onChange={(e) => updateContact(c.key, "email", e.target.value)}
                           />
                         </Field>
+                        <Field
+                          id={`c-${c.key}-company`}
+                          label="Company"
+                          className="sm:col-span-2"
+                          hint="Only if they work for someone else, like a distributor or sales agency."
+                        >
+                          <Input
+                            id={`c-${c.key}-company`}
+                            maxLength={120}
+                            value={c.company}
+                            onChange={(e) => updateContact(c.key, "company", e.target.value)}
+                          />
+                        </Field>
                       </div>
+                      <RoleToggles roles={c.roles} onToggle={(role) => toggleRole(c.key, role)} />
                     </fieldset>
                   </li>
                 ))}
@@ -404,128 +559,133 @@ function VendorDialog({ vendor, onClose }: { vendor: Vendor | null; onClose: () 
             )}
           </section>
 
-          <section aria-labelledby="v-ordering-heading" className="flex flex-col gap-4">
-            <h3 id="v-ordering-heading" className="text-sm font-semibold text-foreground">
-              Ordering
-            </h3>
-            <Field id="v-url" label="Ordering URL" hint="Where orders are placed or the vendor's purchasing page.">
-              <Input
-                id="v-url"
-                type="url"
-                inputMode="url"
-                placeholder="https://"
-                maxLength={300}
-                value={form.ordering_url}
-                onChange={set("ordering_url")}
-              />
-            </Field>
-            <ChoiceGroup<OrderingMethod>
-              legend="Ordering method"
-              options={ORDERING_METHODS.map((m) => ({ value: m, label: ORDERING_METHOD_LABELS[m] }))}
-              value={form.ordering_method}
-              onChange={(ordering_method) =>
-                setForm((f) => ({
-                  ...f,
-                  ordering_method,
-                  online_account_type: ordering_method === "online" ? f.online_account_type : null,
-                }))
-              }
-            />
-            {form.ordering_method === "online" ? (
-              <ChoiceGroup<AccountType>
-                legend="Ordering site account"
-                options={ACCOUNT_TYPES.map((t) => ({
-                  value: t,
-                  label: ACCOUNT_TYPE_LABELS[t],
-                  description:
-                    t === "shared"
-                      ? "Everyone signs in with one login stored here."
-                      : "Each person who orders needs their own login.",
-                }))}
-                value={form.online_account_type}
-                onChange={(online_account_type) => setForm((f) => ({ ...f, online_account_type }))}
-              />
-            ) : null}
-
-            {hasStoredLogin && !isShared ? (
-              <p role="status" className="rounded-md border border-destructive/40 bg-destructive/10 p-3 text-sm text-destructive">
-                Saving will permanently delete the stored shared login for this vendor.
-              </p>
-            ) : null}
-
-            {isShared ? (
-              <div className="flex flex-col gap-3 rounded-md border border-border bg-muted/30 p-3">
-                <div className="flex items-center justify-between gap-2">
-                  <p className="flex items-center gap-1.5 text-sm font-medium text-foreground">
-                    <KeyRound className="h-4 w-4" aria-hidden="true" />
-                    Shared login
-                  </p>
-                  {hasStoredLogin ? (
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      size="sm"
-                      onClick={() => {
-                        setEditingLogin((v) => !v)
-                        setLogin({ username: "", password: "" })
-                      }}
-                    >
-                      {editingLogin ? "Keep current login" : "Replace login"}
-                    </Button>
-                  ) : null}
-                </div>
-                {editingLogin ? (
-                  <div className="grid gap-3 sm:grid-cols-2">
-                    <Field id="v-login-user" label="Username">
-                      <Input
-                        id="v-login-user"
-                        autoComplete="off"
-                        maxLength={254}
-                        value={login.username}
-                        onChange={(e) => setLogin((l) => ({ ...l, username: e.target.value }))}
-                      />
-                    </Field>
-                    <Field
-                      id="v-login-pass"
-                      label="Password"
-                      hint={hasStoredLogin ? "Leave blank to keep the current password." : undefined}
-                    >
-                      <Input
-                        id="v-login-pass"
-                        type="password"
-                        autoComplete="new-password"
-                        maxLength={512}
-                        value={login.password}
-                        onChange={(e) => setLogin((l) => ({ ...l, password: e.target.value }))}
-                      />
-                    </Field>
-                    <p className="text-xs leading-relaxed text-muted-foreground sm:col-span-2">
-                      Encrypted in the database vault. Only admins can reveal it, and every reveal is logged.
-                    </p>
-                  </div>
-                ) : (
-                  <p className="text-sm leading-relaxed text-muted-foreground">
-                    A login is stored. Reveal it from the vendor page.
-                  </p>
-                )}
+          {form.provides_products ? (
+            <section aria-labelledby="v-ordering-heading" className="flex flex-col gap-4">
+              <div className="flex flex-col gap-1">
+                <SectionHeading id="v-ordering-heading">Ordering</SectionHeading>
+                <p className="text-xs leading-relaxed text-muted-foreground">
+                  How we place orders. Tag the people we order through as Ordering contacts above.
+                </p>
               </div>
-            ) : null}
+              <ChoiceGroup<OrderingMethod>
+                legend="Ordering method"
+                options={ORDERING_METHODS.map((m) => ({ value: m, label: ORDERING_METHOD_LABELS[m] }))}
+                value={form.ordering_method}
+                onChange={(ordering_method) => setForm((f) => ({ ...f, ordering_method }))}
+              />
 
-            <div className="grid gap-4 sm:grid-cols-2">
-              <Field id="v-account" label="Account number">
-                <Input id="v-account" maxLength={80} value={form.account_number} onChange={set("account_number")} />
-              </Field>
-              <Field id="v-address" label="Address" className="sm:col-span-2">
-                <Textarea id="v-address" rows={2} maxLength={500} value={form.address} onChange={set("address")} />
-              </Field>
-              <Field id="v-ordering" label="Ordering notes" className="sm:col-span-2" hint="Order days, minimums, delivery windows.">
-                <Textarea id="v-ordering" rows={2} maxLength={1000} value={form.ordering_notes} onChange={set("ordering_notes")} />
-              </Field>
-              <Field id="v-notes" label="Notes" className="sm:col-span-2">
-                <Textarea id="v-notes" rows={2} maxLength={2000} value={form.notes} onChange={set("notes")} />
-              </Field>
-            </div>
-          </section>
+              {isOnline ? (
+                <>
+                  <Field id="v-url" label="Ordering site">
+                    <Input
+                      id="v-url"
+                      type="url"
+                      inputMode="url"
+                      placeholder="https://"
+                      maxLength={300}
+                      value={form.ordering_url}
+                      onChange={set("ordering_url")}
+                    />
+                  </Field>
+                  <ChoiceGroup<AccountType>
+                    legend="Ordering site account"
+                    options={ACCOUNT_TYPES.map((t) => ({
+                      value: t,
+                      label: ACCOUNT_TYPE_LABELS[t],
+                      description:
+                        t === "shared"
+                          ? "Everyone signs in with one login stored here."
+                          : "Each person who orders needs their own login.",
+                    }))}
+                    value={form.online_account_type}
+                    onChange={(online_account_type) => setForm((f) => ({ ...f, online_account_type }))}
+                  />
+                </>
+              ) : null}
+
+              {hasStoredLogin && !isShared ? (
+                <p role="status" className="rounded-md border border-destructive/40 bg-destructive/10 p-3 text-sm text-destructive">
+                  Saving will permanently delete the stored shared login for this vendor.
+                </p>
+              ) : null}
+
+              {isShared ? (
+                <div className="flex flex-col gap-3 rounded-md border border-border bg-muted/30 p-3">
+                  <div className="flex items-center justify-between gap-2">
+                    <p className="flex items-center gap-1.5 text-sm font-medium text-foreground">
+                      <KeyRound className="h-4 w-4" aria-hidden="true" />
+                      Shared login
+                    </p>
+                    {hasStoredLogin ? (
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="sm"
+                        onClick={() => {
+                          setEditingLogin((v) => !v)
+                          setLogin({ username: "", password: "" })
+                        }}
+                      >
+                        {editingLogin ? "Keep current login" : "Replace login"}
+                      </Button>
+                    ) : null}
+                  </div>
+                  {editingLogin ? (
+                    <div className="grid gap-3 sm:grid-cols-2">
+                      <Field id="v-login-user" label="Username">
+                        <Input
+                          id="v-login-user"
+                          autoComplete="off"
+                          maxLength={254}
+                          value={login.username}
+                          onChange={(e) => setLogin((l) => ({ ...l, username: e.target.value }))}
+                        />
+                      </Field>
+                      <Field
+                        id="v-login-pass"
+                        label="Password"
+                        hint={hasStoredLogin ? "Leave blank to keep the current password." : undefined}
+                      >
+                        <Input
+                          id="v-login-pass"
+                          type="password"
+                          autoComplete="new-password"
+                          maxLength={512}
+                          value={login.password}
+                          onChange={(e) => setLogin((l) => ({ ...l, password: e.target.value }))}
+                        />
+                      </Field>
+                      <p className="text-xs leading-relaxed text-muted-foreground sm:col-span-2">
+                        Encrypted in the database vault. Only admins can reveal it, and every reveal is logged.
+                      </p>
+                    </div>
+                  ) : (
+                    <p className="text-sm leading-relaxed text-muted-foreground">
+                      A login is stored. Reveal it from the vendor page.
+                    </p>
+                  )}
+                </div>
+              ) : null}
+
+              <div className="grid gap-4 sm:grid-cols-2">
+                <Field id="v-account" label="Account number">
+                  <Input id="v-account" maxLength={80} value={form.account_number} onChange={set("account_number")} />
+                </Field>
+                <Field
+                  id="v-ordering"
+                  label="Ordering notes"
+                  className="sm:col-span-2"
+                  hint="Order days, minimums, delivery windows, how the rep prefers to be reached."
+                >
+                  <Textarea id="v-ordering" rows={3} maxLength={1000} value={form.ordering_notes} onChange={set("ordering_notes")} />
+                </Field>
+              </div>
+            </section>
+          ) : hasStoredLogin ? (
+            <p role="status" className="rounded-md border border-destructive/40 bg-destructive/10 p-3 text-sm text-destructive">
+              Saving will permanently delete the stored shared ordering login for this vendor.
+            </p>
+          ) : null}
 
           <div className="flex items-center gap-2">
             <Switch
@@ -533,7 +693,7 @@ function VendorDialog({ vendor, onClose }: { vendor: Vendor | null; onClose: () 
               checked={form.is_active}
               onCheckedChange={(checked) => setForm((f) => ({ ...f, is_active: checked }))}
             />
-            <Label htmlFor="v-active">Active (available when adding products)</Label>
+            <Label htmlFor="v-active">Active</Label>
           </div>
 
           <DialogFooter className="gap-2 sm:justify-between">
@@ -560,6 +720,71 @@ function VendorDialog({ vendor, onClose }: { vendor: Vendor | null; onClose: () 
   )
 }
 
+function SectionHeading({ id, children }: { id: string; children: React.ReactNode }) {
+  return (
+    <h3 id={id} className="text-sm font-semibold text-foreground">
+      {children}
+    </h3>
+  )
+}
+
+function CheckCard({
+  label,
+  description,
+  checked,
+  onChange,
+}: {
+  label: string
+  description: string
+  checked: boolean
+  onChange: (checked: boolean) => void
+}) {
+  return (
+    <label
+      className={cn(
+        "flex cursor-pointer flex-col gap-0.5 rounded-md border px-3 py-2 text-sm transition-colors focus-within:ring-2 focus-within:ring-ring",
+        checked ? "border-primary bg-primary/10 text-foreground" : "border-border text-muted-foreground hover:text-foreground",
+      )}
+    >
+      <span className="flex items-center gap-2">
+        <input
+          type="checkbox"
+          checked={checked}
+          onChange={(e) => onChange(e.target.checked)}
+          className="accent-primary"
+        />
+        <span className="font-medium">{label}</span>
+      </span>
+      <span className="pl-5 text-xs leading-relaxed">{description}</span>
+    </label>
+  )
+}
+
+function RoleToggles({ roles, onToggle }: { roles: ContactRole[]; onToggle: (role: ContactRole) => void }) {
+  return (
+    <fieldset className="flex flex-col gap-1.5">
+      <legend className="mb-1.5 text-sm font-medium leading-none text-foreground">Roles</legend>
+      <div className="flex flex-wrap gap-1.5">
+        {CONTACT_ROLES.map((role) => {
+          const on = roles.includes(role)
+          return (
+            <label
+              key={role}
+              className={cn(
+                "flex cursor-pointer items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs transition-colors focus-within:ring-2 focus-within:ring-ring",
+                on ? "border-primary bg-primary/10 font-medium text-foreground" : "border-border text-muted-foreground hover:text-foreground",
+              )}
+            >
+              <input type="checkbox" checked={on} onChange={() => onToggle(role)} className="sr-only" />
+              {CONTACT_ROLE_LABELS[role]}
+            </label>
+          )
+        })}
+      </div>
+    </fieldset>
+  )
+}
+
 function ChoiceGroup<T extends string>({
   legend,
   options,
@@ -575,7 +800,12 @@ function ChoiceGroup<T extends string>({
   return (
     <fieldset className="flex flex-col gap-1.5">
       <legend className="mb-1.5 text-sm font-medium leading-none text-foreground">{legend}</legend>
-      <div className={cn("grid gap-2", options.length === 3 ? "sm:grid-cols-3" : "sm:grid-cols-2")}>
+      <div
+        className={cn(
+          "grid gap-2",
+          options.length === 4 ? "grid-cols-2 sm:grid-cols-4" : options.length === 3 ? "sm:grid-cols-3" : "sm:grid-cols-2",
+        )}
+      >
         {options.map((o) => (
           <label
             key={o.value}

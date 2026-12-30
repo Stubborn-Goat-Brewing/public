@@ -8,7 +8,13 @@ import { getAdminSession } from "@/lib/admin/guard"
 import { notifyCountSubmitted, notifyOrderClosed, notifyOrderSubmitted } from "@/lib/inventory/notifications"
 import { ORDER_UNIT_RULES, PRODUCT_STATUSES } from "@/lib/inventory/format"
 import { buildItemId, uniqueItemId } from "@/lib/inventory/sku"
-import { ACCOUNT_TYPES, isHttpUrl, MAX_VENDOR_CONTACTS, ORDERING_METHODS } from "@/lib/inventory/vendors"
+import {
+  ACCOUNT_TYPES,
+  CONTACT_ROLES,
+  isHttpUrl,
+  MAX_VENDOR_CONTACTS,
+  ORDERING_METHODS,
+} from "@/lib/inventory/vendors"
 
 /**
  * Count and order mutations go through security-definer RPCs that enforce the
@@ -424,8 +430,11 @@ const optionalEmail = (message: string) =>
 
 const contactSchema = z.object({
   name: z.string().trim().min(1, "Enter a name for each contact.").max(120),
+  title: optionalText(120),
+  company: optionalText(120),
   phone: optionalText(40),
   email: optionalEmail("Enter a valid email for each contact."),
+  roles: z.array(z.enum(CONTACT_ROLES)).max(CONTACT_ROLES.length).default([]),
 })
 
 const vendorSchema = z
@@ -437,6 +446,14 @@ const vendorSchema = z
       .trim()
       .toUpperCase()
       .regex(/^[A-Z0-9]{2}$/, "Vendor code must be exactly two letters or numbers."),
+    website: optionalText(300).refine(
+      (v) => v === null || isHttpUrl(v),
+      "Enter the full website address, starting with https://.",
+    ),
+    phone: optionalText(40),
+    email: optionalEmail("Enter a valid vendor email."),
+    provides_products: z.boolean(),
+    provides_services: z.boolean(),
     ordering_url: optionalText(300).refine(
       (v) => v === null || isHttpUrl(v),
       "Enter the full ordering URL, starting with https://.",
@@ -459,10 +476,20 @@ const vendorSchema = z
       .nullable()
       .optional(),
   })
-  .transform((v) => ({
-    ...v,
-    online_account_type: v.ordering_method === "online" ? v.online_account_type : null,
-  }))
+  .refine((v) => v.provides_products || v.provides_services, {
+    message: "Choose whether this vendor supplies products, provides services, or both.",
+  })
+  .transform((v) => {
+    // Ordering details only apply to product vendors; clear them otherwise.
+    const method = v.provides_products ? v.ordering_method : null
+    const online = method === "online"
+    return {
+      ...v,
+      ordering_method: method,
+      ordering_url: online ? v.ordering_url : null,
+      online_account_type: online ? v.online_account_type : null,
+    }
+  })
   .refine((v) => v.ordering_method !== "online" || v.online_account_type !== null, {
     message: "Choose whether the ordering site uses a shared or individual account.",
   })
