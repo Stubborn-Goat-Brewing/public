@@ -4,6 +4,7 @@ import { headers } from "next/headers"
 import { Resend } from "resend"
 import type { SupabaseClient } from "@supabase/supabase-js"
 import { notReceivedLabel } from "@/lib/inventory/format"
+import { formatCount, formatNumber, isBaseUnit, type ItemContext } from "@/lib/inventory/units"
 import { loadVarianceReport } from "@/lib/inventory/variance"
 
 const OPERATIONS_EMAIL = "operations@stubborngoatbrewing.com"
@@ -353,8 +354,39 @@ export async function notifyCountSubmitted(supabase: SupabaseClient, countId: st
   })
 }
 
-function quantity(qty: number, unit: string) {
-  return `${Number(qty.toFixed(2)).toLocaleString("en-US")} ${unit}`
+interface ProductUnits {
+  id: string
+  base_unit: string
+  count_unit_id: string | null
+  item_units: { id: string; name: string; factor: number | string }[] | null
+}
+
+/** Loads each product's packs so quantities read as bottles and cases instead of mL. */
+async function loadItemContexts(supabase: SupabaseClient, productIds: string[]) {
+  const contexts = new Map<string, ItemContext>()
+  if (productIds.length === 0) return contexts
+  const { data, error } = await supabase
+    .from("products")
+    .select("id, base_unit, count_unit_id, item_units!item_units_product_id_fkey(id, name, factor)")
+    .in("id", productIds)
+  if (error) {
+    console.error("Loading item units for count email failed:", error.message)
+    return contexts
+  }
+  for (const p of (data ?? []) as unknown as ProductUnits[]) {
+    if (!isBaseUnit(p.base_unit)) continue
+    const units = (p.item_units ?? []).map((u) => ({ id: u.id, name: u.name, factor: Number(u.factor) }))
+    contexts.set(p.id, {
+      baseUnit: p.base_unit,
+      units,
+      countUnitName: units.find((u) => u.id === p.count_unit_id)?.name ?? null,
+    })
+  }
+  return contexts
+}
+
+function quantity(qty: number, unit: string, item: ItemContext | undefined) {
+  return item ? formatCount(qty, item) : `${formatNumber(Number(qty.toFixed(2)))} ${unit}`
 }
 
 /**
@@ -374,6 +406,10 @@ export async function notifyCountFinalized(supabase: SupabaseClient, countId: st
   const location = (count.locations as unknown as { name: string } | null)?.name ?? "Unknown location"
   const flagged = report.filter((r) => r.flagged).sort((a, b) => Math.abs(b.variance) - Math.abs(a.variance))
   const asOf = formatDateTime(count.cutoff_at)
+  const items = await loadItemContexts(
+    supabase,
+    flagged.map((r) => r.product_id),
+  )
 
   await send({
     subject: flagged.length
@@ -394,14 +430,17 @@ export async function notifyCountFinalized(supabase: SupabaseClient, countId: st
     table: {
       title: "Large differences",
       columns: ["Item", "Counted", "Expected", "Difference", "Received since last count", "On order"],
-      rows: flagged.map((r) => [
-        r.product_label,
-        quantity(r.counted, r.base_unit),
-        quantity(r.expected, r.base_unit),
-        `${r.variance > 0 ? "+" : ""}${quantity(r.variance, r.base_unit)}`,
-        quantity(r.received, r.base_unit),
-        quantity(r.pending, r.base_unit),
-      ]),
+      rows: flagged.map((r) => {
+        const item = items.get(r.product_id)
+        return [
+          r.product_label,
+          quantity(r.counted, r.base_unit, item),
+          quantity(r.expected, r.base_unit, item),
+          `${r.variance > 0 ? "+" : ""}${quantity(r.variance, r.base_unit, item)}`,
+          quantity(r.received, r.base_unit, item),
+          quantity(r.pending, r.base_unit, item),
+        ]
+      }),
     },
     path: `/admin/inventory/counts/${countId}`,
   })

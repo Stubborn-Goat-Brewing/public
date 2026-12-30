@@ -1,7 +1,7 @@
 import { AlertTriangle } from "lucide-react"
 import type { EntryItem } from "./count-entry"
 import { formatDate } from "@/lib/inventory/format"
-import { formatBase } from "@/lib/inventory/units"
+import { formatCount } from "@/lib/inventory/units"
 import { cn } from "@/lib/utils"
 
 export interface VarianceRow {
@@ -66,7 +66,7 @@ export function VarianceReport({ rows, items }: { rows: VarianceRow[]; items: Ma
     (row: VarianceRow): Format =>
     (qty) => {
       const item = items.get(row.product_id)
-      return item ? formatBase(qty, item) : `${Number(qty.toFixed(2))} ${row.base_unit}`
+      return item ? formatCount(qty, item) : `${Number(qty.toFixed(2))} ${row.base_unit}`
     }
   const byDifference = (a: VarianceRow, b: VarianceRow) => Math.abs(b.variance) - Math.abs(a.variance)
   const flagged = rows.filter((r) => r.flagged).sort(byDifference)
