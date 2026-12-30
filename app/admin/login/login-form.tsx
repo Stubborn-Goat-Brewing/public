@@ -5,7 +5,136 @@ import { useSearchParams } from "next/navigation"
 import { Loader2 } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent } from "@/components/ui/card"
-import { claimPreviewHandoff, startGoogleSignIn } from "./actions"
+import { Input } from "@/components/ui/input"
+import { Label } from "@/components/ui/label"
+import { claimPreviewHandoff, requestEmailCode, startGoogleSignIn, verifyEmailCode } from "./actions"
+
+function EmailCodeForm({ next, initialEmail }: { next: string; initialEmail: string }) {
+  const [email, setEmail] = useState(initialEmail)
+  const [code, setCode] = useState("")
+  const [sentTo, setSentTo] = useState<string | null>(null)
+  const [error, setError] = useState<string | null>(null)
+  const [notice, setNotice] = useState<string | null>(null)
+  const [pending, startTransition] = useTransition()
+
+  function sendCode(e?: React.FormEvent) {
+    e?.preventDefault()
+    setError(null)
+    setNotice(null)
+    startTransition(async () => {
+      const result = await requestEmailCode(email)
+      if (result.error) {
+        setError(result.error)
+        return
+      }
+      setSentTo(email.trim().toLowerCase())
+      setCode("")
+      setNotice(sentTo ? "We sent a new code." : null)
+    })
+  }
+
+  function verify(e: React.FormEvent) {
+    e.preventDefault()
+    if (!sentTo) return
+    setError(null)
+    startTransition(async () => {
+      const result = await verifyEmailCode(sentTo, code, next)
+      if (result.error || !result.redirect) {
+        setError(result.error ?? "Could not sign in.")
+        return
+      }
+      window.location.href = result.redirect
+    })
+  }
+
+  if (sentTo) {
+    return (
+      <form onSubmit={verify} className="flex flex-col gap-3">
+        <p className="text-sm leading-relaxed text-muted-foreground">
+          {"If "}
+          <span className="font-medium text-foreground">{sentTo}</span>
+          {" has access, we emailed it a sign-in code. Enter it below."}
+        </p>
+        <div className="flex flex-col gap-1.5">
+          <Label htmlFor="login-code">Code</Label>
+          <Input
+            id="login-code"
+            inputMode="numeric"
+            autoComplete="one-time-code"
+            pattern="[0-9]*"
+            maxLength={10}
+            required
+            autoFocus
+            value={code}
+            onChange={(e) => setCode(e.target.value.replace(/\D/g, ""))}
+            className="font-mono text-lg tracking-widest"
+          />
+        </div>
+        <Button type="submit" className="w-full" disabled={pending || code.length < 6}>
+          {pending ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" /> : null}
+          Sign in
+        </Button>
+        <div className="flex justify-between gap-2 text-sm">
+          <button
+            type="button"
+            className="text-muted-foreground underline-offset-4 hover:text-foreground hover:underline"
+            onClick={() => {
+              setSentTo(null)
+              setError(null)
+              setNotice(null)
+            }}
+          >
+            Use a different email
+          </button>
+          <button
+            type="button"
+            className="text-muted-foreground underline-offset-4 hover:text-foreground hover:underline disabled:opacity-50"
+            disabled={pending}
+            onClick={() => sendCode()}
+          >
+            Send a new code
+          </button>
+        </div>
+        {notice ? (
+          <p role="status" className="text-sm text-muted-foreground">
+            {notice}
+          </p>
+        ) : null}
+        {error ? (
+          <p role="alert" className="text-sm text-destructive">
+            {error}
+          </p>
+        ) : null}
+      </form>
+    )
+  }
+
+  return (
+    <form onSubmit={sendCode} className="flex flex-col gap-3">
+      <div className="flex flex-col gap-1.5">
+        <Label htmlFor="login-email">Email</Label>
+        <Input
+          id="login-email"
+          type="email"
+          autoComplete="email"
+          required
+          maxLength={254}
+          value={email}
+          onChange={(e) => setEmail(e.target.value)}
+        />
+      </div>
+      <Button type="submit" variant="secondary" className="w-full" disabled={pending}>
+        {pending ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" /> : null}
+        Email me a sign-in code
+      </Button>
+      {error ? (
+        <p role="alert" className="text-sm text-destructive">
+          {error}
+        </p>
+      ) : null}
+    </form>
+  )
+}
 
 const CALLBACK_ERRORS: Record<string, string> = {
   not_authorized: "This account does not have admin access. Ask a system admin to add you.",
@@ -118,8 +247,8 @@ export function LoginForm() {
       <CardContent className="flex flex-col gap-4 pt-6">
         <Button type="button" variant="outline" className="w-full" onClick={handleGoogle} disabled={isPending}>
           {isPending ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" /> : <GoogleMark />}
-          Sign in with Google
-  </Button>
+          Sign in with company Google
+        </Button>
 
 
         {inFrame && (
@@ -140,6 +269,14 @@ export function LoginForm() {
             {error}
           </p>
         )}
+
+        <div className="flex items-center gap-3 text-xs text-muted-foreground">
+          <span className="h-px flex-1 bg-border" aria-hidden="true" />
+          {"No company Google account?"}
+          <span className="h-px flex-1 bg-border" aria-hidden="true" />
+        </div>
+
+        <EmailCodeForm next={next} initialEmail={searchParams.get("email") ?? ""} />
       </CardContent>
     </Card>
   )

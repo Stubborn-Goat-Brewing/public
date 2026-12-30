@@ -3,7 +3,7 @@ import { Suspense } from "react"
 import { LoginForm } from "./login-form"
 
 export const metadata = {
-  title: "Admin Sign In | Stubborn Goat Brewing",
+  title: "Staff Sign In | Stubborn Goat Brewing",
   robots: { index: false, follow: false },
 }
 
@@ -21,7 +21,7 @@ export default function AdminLoginPage() {
             priority
           />
           <div className="text-center">
-            <h1 className="text-xl font-semibold text-foreground">Admin Login</h1>
+            <h1 className="text-xl font-semibold text-foreground">Staff sign in</h1>
           </div>
         </div>
 

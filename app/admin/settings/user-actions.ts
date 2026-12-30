@@ -4,9 +4,10 @@ import { revalidatePath } from "next/cache"
 import { z } from "zod"
 import { getAdminSession } from "@/lib/admin/guard"
 import { createAdminClient } from "@/lib/supabase/session"
-import { isStaffEmail, STAFF_EMAIL_DOMAIN } from "@/lib/admin/sso"
+import { isStaffEmail } from "@/lib/admin/sso"
+import { sendStaffInvite } from "@/lib/admin/email-code"
 
-type Result = { ok: boolean; error?: string }
+type Result = { ok: boolean; error?: string; message?: string }
 
 const DENIED: Result = { ok: false, error: "You do not have permission to manage users, or your session expired." }
 
@@ -23,13 +24,7 @@ const assignments = z
 const displayName = z.string().trim().max(120).optional().transform((v) => v || null)
 
 const createSchema = z.object({
-  email: z
-    .string()
-    .trim()
-    .toLowerCase()
-    .email("Enter a valid email address.")
-    .max(254)
-    .refine(isStaffEmail, `Staff must use an @${STAFF_EMAIL_DOMAIN} address.`),
+  email: z.string().trim().toLowerCase().email("Enter a valid email address.").max(254),
   display_name: displayName,
   assignments,
 })
@@ -91,7 +86,32 @@ export async function createStaffUser(input: unknown): Promise<Result> {
 
   revalidatePath("/admin/settings/users")
   revalidatePath("/admin/settings/roles")
-  return { ok: true }
+
+  if (isStaffEmail(v.email)) return { ok: true, message: "User added. They sign in with Google." }
+  const sent = await sendStaffInvite(v.email, v.display_name, session.displayName ?? session.email)
+  return sent
+    ? { ok: true, message: `User added. We emailed ${v.email} an invite.` }
+    : { ok: true, message: "User added, but the invite email didn't send. Use Send invite again." }
+}
+
+/** Re-sends the sign-in invite to an active staff member who signs in with an emailed code. */
+export async function resendStaffInvite(userId: unknown): Promise<Result> {
+  const parsed = z.string().uuid().safeParse(userId)
+  if (!parsed.success) return { ok: false, error: "Unknown user." }
+  const session = await getAdminSession("users.manage")
+  if (!session) return DENIED
+
+  const { data: user } = await session.supabase
+    .from("admin_users")
+    .select("email, display_name, is_active")
+    .eq("user_id", parsed.data)
+    .maybeSingle()
+  if (!user) return { ok: false, error: "Unknown user." }
+  if (!user.is_active) return { ok: false, error: "Reactivate this user before sending an invite." }
+  if (isStaffEmail(user.email)) return { ok: false, error: "Company accounts sign in with Google, so no invite is needed." }
+
+  const sent = await sendStaffInvite(user.email, user.display_name, session.displayName ?? session.email)
+  return sent ? { ok: true, message: `Invite sent to ${user.email}.` } : { ok: false, error: "The invite email didn't send. Try again." }
 }
 
 export async function updateStaffUser(input: unknown): Promise<Result> {
