@@ -10,9 +10,11 @@ import { EditVendorButton } from "@/components/admin/inventory/vendors-table"
 import { VendorLoginCard } from "@/components/admin/inventory/vendor-login-card"
 import {
   ACCOUNT_TYPE_LABELS,
+  CONTACT_ROLE_LABELS,
   normalizeVendor,
   ORDERING_METHOD_LABELS,
   VENDOR_SELECT,
+  vendorTypeLabel,
 } from "@/lib/inventory/vendors"
 import { cn } from "@/lib/utils"
 import { Badge } from "@/components/ui/badge"
@@ -68,20 +70,51 @@ const EVENT_LABELS: Record<LoginEvent["action"], string> = {
   clear: "Removed",
 }
 
-function DetailItem({
-  label,
-  className,
-  children,
-}: {
-  label: string
-  className?: string
-  children: React.ReactNode
-}) {
+function DetailItem({ label, className, children }: { label: string; className?: string; children: React.ReactNode }) {
   return (
     <div className={cn("flex flex-col gap-0.5", className)}>
       <dt className="text-xs font-medium uppercase tracking-wide text-muted-foreground">{label}</dt>
       <dd className="whitespace-pre-line text-sm leading-relaxed text-foreground">{children}</dd>
     </div>
+  )
+}
+
+function PhoneLink({ phone }: { phone: string }) {
+  return (
+    <a
+      href={`tel:${phone.replace(/[^\d+]/g, "")}`}
+      className="inline-flex items-center gap-1.5 hover:text-foreground hover:underline"
+    >
+      <Phone className="h-3.5 w-3.5" aria-hidden="true" />
+      {phone}
+    </a>
+  )
+}
+
+function EmailLink({ email }: { email: string }) {
+  return (
+    <a
+      href={`mailto:${email}`}
+      className="inline-flex items-center gap-1.5 break-all hover:text-foreground hover:underline"
+    >
+      <Mail className="h-3.5 w-3.5" aria-hidden="true" />
+      {email}
+    </a>
+  )
+}
+
+function ExternalAnchor({ href }: { href: string }) {
+  return (
+    <a
+      href={href}
+      target="_blank"
+      rel="noopener noreferrer"
+      className="inline-flex items-center gap-1 break-all underline-offset-4 hover:underline"
+    >
+      {href.replace(/^https?:\/\//, "")}
+      <ExternalLink className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+      <span className="sr-only">(opens in a new tab)</span>
+    </a>
   )
 }
 
@@ -127,12 +160,8 @@ export default async function VendorDetailPage({ params }: { params: Promise<{ i
   }
 
   const v = normalizeVendor(vendor)
-  const details = [
-    ["Account #", v.account_number],
-    ["Address", v.address],
-    ["Ordering notes", v.ordering_notes],
-    ["Notes", v.notes],
-  ].filter(([, value]) => value) as [string, string][]
+  const orderVia = v.contacts.filter((c) => c.roles.includes("ordering"))
+  const showProducts = v.provides_products || (current?.length ?? 0) > 0 || past.size > 0
   const isShared = v.ordering_method === "online" && v.online_account_type === "shared"
   const events = (loginEvents ?? []) as LoginEvent[]
   const nameOf = await loadStaffNames(supabase, [v.credential?.updated_by, ...events.map((e) => e.actor)])
@@ -143,7 +172,7 @@ export default async function VendorDetailPage({ params }: { params: Promise<{ i
         title={v.name}
         description={
           <>
-            Vendor code <span className="font-mono">{v.code}</span>
+            {vendorTypeLabel(v)} · Vendor code <span className="font-mono">{v.code}</span>
             {!v.is_active ? (
               <Badge variant="outline" className="ml-2">
                 Inactive
@@ -156,7 +185,52 @@ export default async function VendorDetailPage({ params }: { params: Promise<{ i
 
       <div className="flex flex-col gap-8">
         <div className="grid gap-4 lg:grid-cols-2">
-          <section aria-labelledby="contacts-heading" className="flex flex-col gap-3 rounded-lg border border-border bg-card p-4">
+          <section
+            aria-labelledby="vendor-info-heading"
+            className="flex flex-col gap-3 rounded-lg border border-border bg-card p-4"
+          >
+            <h2 id="vendor-info-heading" className="text-sm font-semibold text-foreground">
+              Vendor details
+            </h2>
+            {v.website || v.phone || v.email || v.address || v.notes ? (
+              <dl className="grid gap-x-6 gap-y-3 sm:grid-cols-2">
+                {v.website ? (
+                  <DetailItem label="Website" className="sm:col-span-2">
+                    <ExternalAnchor href={v.website} />
+                  </DetailItem>
+                ) : null}
+                {v.phone ? (
+                  <DetailItem label="Main phone">
+                    <PhoneLink phone={v.phone} />
+                  </DetailItem>
+                ) : null}
+                {v.email ? (
+                  <DetailItem label="Main email">
+                    <EmailLink email={v.email} />
+                  </DetailItem>
+                ) : null}
+                {v.address ? (
+                  <DetailItem label="Address" className="sm:col-span-2">
+                    {v.address}
+                  </DetailItem>
+                ) : null}
+                {v.notes ? (
+                  <DetailItem label="Vendor notes" className="sm:col-span-2">
+                    {v.notes}
+                  </DetailItem>
+                ) : null}
+              </dl>
+            ) : (
+              <p className="text-sm text-muted-foreground">
+                No website, phone, email, or address yet. Use Edit vendor to add them.
+              </p>
+            )}
+          </section>
+
+          <section
+            aria-labelledby="contacts-heading"
+            className="flex flex-col gap-3 rounded-lg border border-border bg-card p-4"
+          >
             <h2 id="contacts-heading" className="text-sm font-semibold text-foreground">
               Contacts ({v.contacts.length})
             </h2>
@@ -165,21 +239,23 @@ export default async function VendorDetailPage({ params }: { params: Promise<{ i
             ) : (
               <ul className="flex flex-col divide-y divide-border">
                 {v.contacts.map((c, i) => (
-                  <li key={i} className="flex flex-col gap-1 py-2 first:pt-0 last:pb-0">
-                    <span className="text-sm font-medium text-foreground">{c.name}</span>
+                  <li key={i} className="flex flex-col gap-1 py-3 first:pt-0 last:pb-0">
+                    <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                      <span className="text-sm font-medium text-foreground">{c.name}</span>
+                      {c.roles.map((r) => (
+                        <Badge key={r} variant="secondary" className="font-normal">
+                          {CONTACT_ROLE_LABELS[r]}
+                        </Badge>
+                      ))}
+                    </div>
+                    {c.title || c.company ? (
+                      <span className="text-xs text-muted-foreground">
+                        {[c.title, c.company].filter(Boolean).join(" · ")}
+                      </span>
+                    ) : null}
                     <div className="flex flex-wrap gap-x-4 gap-y-1 text-sm text-muted-foreground">
-                      {c.phone ? (
-                        <a href={`tel:${c.phone.replace(/[^\d+]/g, "")}`} className="flex items-center gap-1.5 hover:text-foreground">
-                          <Phone className="h-3.5 w-3.5" aria-hidden="true" />
-                          {c.phone}
-                        </a>
-                      ) : null}
-                      {c.email ? (
-                        <a href={`mailto:${c.email}`} className="flex items-center gap-1.5 break-all hover:text-foreground">
-                          <Mail className="h-3.5 w-3.5" aria-hidden="true" />
-                          {c.email}
-                        </a>
-                      ) : null}
+                      {c.phone ? <PhoneLink phone={c.phone} /> : null}
+                      {c.email ? <EmailLink email={c.email} /> : null}
                       {!c.phone && !c.email ? <span>No phone or email</span> : null}
                     </div>
                   </li>
@@ -187,106 +263,121 @@ export default async function VendorDetailPage({ params }: { params: Promise<{ i
               </ul>
             )}
           </section>
+        </div>
 
-          <section aria-labelledby="ordering-heading" className="flex flex-col gap-3 rounded-lg border border-border bg-card p-4">
+        {v.provides_products ? (
+          <section
+            aria-labelledby="ordering-heading"
+            className="flex flex-col gap-4 rounded-lg border border-border bg-card p-4"
+          >
             <h2 id="ordering-heading" className="text-sm font-semibold text-foreground">
               Ordering
             </h2>
-            <dl className="grid gap-x-6 gap-y-3 sm:grid-cols-2">
-              <DetailItem label="Method">
-                {v.ordering_method ? ORDERING_METHOD_LABELS[v.ordering_method] : "Not set"}
-              </DetailItem>
-              {v.online_account_type ? (
-                <DetailItem label="Site account">{ACCOUNT_TYPE_LABELS[v.online_account_type]}</DetailItem>
-              ) : null}
-              {v.ordering_url ? (
-                <DetailItem label="Ordering URL" className="sm:col-span-2">
-                  <a
-                    href={v.ordering_url}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="inline-flex items-center gap-1 break-all underline-offset-4 hover:underline"
-                  >
-                    {v.ordering_url}
-                    <ExternalLink className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-                    <span className="sr-only">(opens in a new tab)</span>
-                  </a>
-                </DetailItem>
-              ) : null}
-            </dl>
-            {isShared ? (
-              v.credential ? (
-                <VendorLoginCard
-                  vendorId={v.id}
-                  updatedLabel={`Updated ${formatDateTime(v.credential.updated_at)}${
-                    v.credential.updated_by ? ` by ${nameOf(v.credential.updated_by)}` : ""
-                  }.`}
-                />
-              ) : (
-                <p className="rounded-md border border-dashed border-border p-3 text-sm text-muted-foreground">
-                  No shared login stored yet. Use Edit vendor to add the username and password.
-                </p>
-              )
-            ) : null}
-            {events.length > 0 ? (
-              <div className="flex flex-col gap-1">
-                <h3 className="text-xs font-medium uppercase tracking-wide text-muted-foreground">Recent login activity</h3>
-                <ul className="flex flex-col gap-0.5 text-xs leading-relaxed text-muted-foreground">
-                  {events.map((e) => (
-                    <li key={e.id}>
-                      {EVENT_LABELS[e.action]} by {nameOf(e.actor) ?? "unknown"} · {formatDateTime(e.created_at)}
-                    </li>
-                  ))}
-                </ul>
+            <div className="grid gap-6 lg:grid-cols-2">
+              <div className="flex flex-col gap-4">
+                <dl className="grid gap-x-6 gap-y-3 sm:grid-cols-2">
+                  <DetailItem label="Method">
+                    {v.ordering_method ? ORDERING_METHOD_LABELS[v.ordering_method] : "Not set"}
+                  </DetailItem>
+                  {v.account_number ? <DetailItem label="Account #">{v.account_number}</DetailItem> : null}
+                  {v.online_account_type ? (
+                    <DetailItem label="Site account">{ACCOUNT_TYPE_LABELS[v.online_account_type]}</DetailItem>
+                  ) : null}
+                  {v.ordering_url ? (
+                    <DetailItem label="Ordering site" className="sm:col-span-2">
+                      <ExternalAnchor href={v.ordering_url} />
+                    </DetailItem>
+                  ) : null}
+                  <DetailItem label="Order through" className="sm:col-span-2">
+                    {orderVia.length === 0 ? (
+                      <span className="text-muted-foreground">No contact tagged Ordering</span>
+                    ) : (
+                      <span className="flex flex-col gap-1">
+                        {orderVia.map((c, i) => (
+                          <span key={i} className="flex flex-wrap gap-x-3">
+                            <span>
+                              {c.name}
+                              {c.company ? <span className="text-muted-foreground"> ({c.company})</span> : null}
+                            </span>
+                            {c.phone ? <PhoneLink phone={c.phone} /> : null}
+                            {c.email ? <EmailLink email={c.email} /> : null}
+                          </span>
+                        ))}
+                      </span>
+                    )}
+                  </DetailItem>
+                </dl>
+                {isShared ? (
+                  v.credential ? (
+                    <VendorLoginCard
+                      vendorId={v.id}
+                      updatedLabel={`Updated ${formatDateTime(v.credential.updated_at)}${
+                        v.credential.updated_by ? ` by ${nameOf(v.credential.updated_by)}` : ""
+                      }.`}
+                    />
+                  ) : (
+                    <p className="rounded-md border border-dashed border-border p-3 text-sm text-muted-foreground">
+                      No shared login stored yet. Use Edit vendor to add the username and password.
+                    </p>
+                  )
+                ) : null}
+                {events.length > 0 ? (
+                  <div className="flex flex-col gap-1">
+                    <h3 className="text-xs font-medium uppercase tracking-wide text-muted-foreground">
+                      Recent login activity
+                    </h3>
+                    <ul className="flex flex-col gap-0.5 text-xs leading-relaxed text-muted-foreground">
+                      {events.map((e) => (
+                        <li key={e.id}>
+                          {EVENT_LABELS[e.action]} by {nameOf(e.actor) ?? "unknown"} · {formatDateTime(e.created_at)}
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                ) : null}
               </div>
-            ) : null}
-          </section>
-        </div>
-
-        {details.length > 0 ? (
-          <section aria-labelledby="vendor-info-heading" className="rounded-lg border border-border bg-card p-4">
-            <h2 id="vendor-info-heading" className="sr-only">
-              Vendor information
-            </h2>
-            <dl className="grid gap-x-6 gap-y-3 sm:grid-cols-2">
-              {details.map(([label, value]) => (
-                <DetailItem key={label} label={label}>
-                  {value}
+              <dl>
+                <DetailItem label="Ordering notes">
+                  {v.ordering_notes ?? <span className="text-muted-foreground">None</span>}
                 </DetailItem>
-              ))}
-            </dl>
+              </dl>
+            </div>
           </section>
         ) : null}
 
-        <section aria-labelledby="current-heading">
-          <h2 id="current-heading" className="mb-3 text-lg font-semibold text-foreground">
-            Currently sourced ({current?.length ?? 0})
-          </h2>
-          <ProductTable
-            empty="No products are currently bought from this vendor."
-            rows={((current ?? []) as ProductSummary[]).map((p) => ({
-              product: p,
-              detail: sourcedSince.has(p.id) ? `Since ${formatDate(sourcedSince.get(p.id)!)}` : "—",
-            }))}
-            detailLabel="Sourced"
-          />
-        </section>
+        {showProducts ? (
+          <>
+            <section aria-labelledby="current-heading">
+              <h2 id="current-heading" className="mb-3 text-lg font-semibold text-foreground">
+                Currently sourced ({current?.length ?? 0})
+              </h2>
+              <ProductTable
+                empty="No products are currently bought from this vendor."
+                rows={((current ?? []) as ProductSummary[]).map((p) => ({
+                  product: p,
+                  detail: sourcedSince.has(p.id) ? `Since ${formatDate(sourcedSince.get(p.id)!)}` : "—",
+                }))}
+                detailLabel="Sourced"
+              />
+            </section>
 
-        <section aria-labelledby="past-heading">
-          <h2 id="past-heading" className="mb-3 text-lg font-semibold text-foreground">
-            Previously sourced ({past.size})
-          </h2>
-          <ProductTable
-            empty="No products have moved to another vendor yet."
-            rows={[...past.values()].map((h) => ({
-              product: h.products,
-              detail: `${formatDate(h.started_at)} – ${formatDate(h.ended_at!)}`,
-              extra: vendorName.get(h.products.vendor_id),
-            }))}
-            detailLabel="Sourced here"
-            extraLabel="Now from"
-          />
-        </section>
+            <section aria-labelledby="past-heading">
+              <h2 id="past-heading" className="mb-3 text-lg font-semibold text-foreground">
+                Previously sourced ({past.size})
+              </h2>
+              <ProductTable
+                empty="No products have moved to another vendor yet."
+                rows={[...past.values()].map((h) => ({
+                  product: h.products,
+                  detail: `${formatDate(h.started_at)} – ${formatDate(h.ended_at!)}`,
+                  extra: vendorName.get(h.products.vendor_id),
+                }))}
+                detailLabel="Sourced here"
+                extraLabel="Now from"
+              />
+            </section>
+          </>
+        ) : null}
       </div>
     </AdminShell>
   )
