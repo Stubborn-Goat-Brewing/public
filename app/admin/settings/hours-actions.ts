@@ -7,8 +7,41 @@ import { getAdminSession } from "@/lib/admin/guard"
 type Result = { ok: boolean; error?: string }
 
 const DENIED: Result = { ok: false, error: "You do not have permission to do that, or your session expired." }
-const CALENDAR_PATH = "/admin/calendar"
-const COMPANY_PATH = "/admin/settings/company"
+
+function revalidateHours() {
+  revalidatePath("/admin/settings/hours")
+  revalidatePath("/admin/calendar")
+}
+
+const time = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, "Enter a valid time.")
+
+const hoursSchema = z.object({
+  locationId: z.number().int().positive(),
+  hours: z
+    .array(
+      z
+        .object({ weekday: z.number().int().min(0).max(6), opens_at: time, closes_at: time })
+        .refine((h) => h.opens_at !== h.closes_at, { message: "Opening and closing times can't be the same." }),
+    )
+    .max(7)
+    .refine((rows) => new Set(rows.map((r) => r.weekday)).size === rows.length, { message: "Each day can only appear once." }),
+})
+
+export async function saveLocationHours(input: unknown): Promise<Result> {
+  const session = await getAdminSession("hours.manage")
+  if (!session) return DENIED
+  const parsed = hoursSchema.safeParse(input)
+  if (!parsed.success) return { ok: false, error: parsed.error.issues[0]?.message ?? "Invalid hours." }
+
+  const { error } = await session.supabase.rpc("save_location_hours", {
+    p_location_id: parsed.data.locationId,
+    p_hours: parsed.data.hours,
+  })
+  if (error) return { ok: false, error: error.message }
+  revalidateHours()
+  return { ok: true }
+}
+
 const isoDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Pick a valid date.")
 
 const closedDaySchema = z
@@ -25,7 +58,7 @@ const closedDaySchema = z
   })
 
 export async function saveClosedDay(input: unknown): Promise<Result> {
-  const session = await getAdminSession("settings.manage")
+  const session = await getAdminSession("hours.manage")
   if (!session) return DENIED
   const parsed = closedDaySchema.safeParse(input)
   if (!parsed.success) return { ok: false, error: parsed.error.issues[0]?.message ?? "Invalid input." }
@@ -45,13 +78,12 @@ export async function saveClosedDay(input: unknown): Promise<Result> {
     notes: v.notes || null,
   })
   if (error) return { ok: false, error: error.code === "23514" ? "One of the values is out of range." : error.message }
-  revalidatePath(CALENDAR_PATH)
-  revalidatePath(COMPANY_PATH)
+  revalidateHours()
   return { ok: true }
 }
 
 export async function deleteClosedDay(id: unknown): Promise<Result> {
-  const session = await getAdminSession("settings.manage")
+  const session = await getAdminSession("hours.manage")
   if (!session) return DENIED
   const parsed = z.string().uuid().safeParse(id)
   if (!parsed.success) return { ok: false, error: "Invalid closure." }
@@ -61,7 +93,6 @@ export async function deleteClosedDay(id: unknown): Promise<Result> {
     .eq("id", parsed.data)
   if (error) return { ok: false, error: error.message }
   if (!count) return { ok: false, error: "That closure was already removed." }
-  revalidatePath(CALENDAR_PATH)
-  revalidatePath(COMPANY_PATH)
+  revalidateHours()
   return { ok: true }
 }

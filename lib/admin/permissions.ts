@@ -2,6 +2,7 @@
 export const PERMISSIONS = [
   "users.manage",
   "settings.manage",
+  "hours.manage",
   "audit.view",
   "inventory.count",
   "inventory.manage",

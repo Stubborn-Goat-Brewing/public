@@ -15,7 +15,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog"
-import { saveLocationHours } from "@/app/admin/settings/company-actions"
+import { saveLocationHours } from "@/app/admin/settings/hours-actions"
 import { WEEK_ORDER, WEEKDAY_LONG, toHHMM, type HoursRow } from "@/lib/ops/hours"
 
 type DayState = { open: boolean; opens: string; closes: string }
