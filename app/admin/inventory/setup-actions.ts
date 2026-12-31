@@ -5,7 +5,7 @@ import { z } from "zod"
 import { getAdminSession, type AdminSession } from "@/lib/admin/guard"
 import { hasAny } from "@/lib/admin/permissions"
 import { AREA_TYPES, FREQUENCIES, ITEM_KINDS, WEIGHT_UNITS, slugify } from "@/lib/inventory/item-setup"
-import { BASE_UNITS } from "@/lib/inventory/units"
+import { BASE_UNITS, dimensionOf, type BaseUnit } from "@/lib/inventory/units"
 
 type Result = { ok: boolean; error?: string; id?: string }
 
@@ -247,6 +247,7 @@ const itemSetupSchema = z
       .nullable()
       .transform((b) => (b ? b : null))
       .refine((b) => b === null || /^[A-Za-z0-9-]{4,64}$/.test(b), "Barcodes use 4–64 letters, numbers, or dashes."),
+    gramsPerMl: z.number().finite().positive("Density must be more than zero.").max(25, "That density is too high.").nullable().default(null),
   })
   .refine((v) => v.itemKind === "consumable" || !v.isPerishable, {
     message: "Reusable items can't be perishable.",
@@ -311,6 +312,7 @@ export async function saveItemSetup(input: unknown): Promise<Result> {
       shelf_life_days_after_opening: perishable ? v.shelfLifeDaysAfterOpening : null,
       expiry_warning_days: v.expiryWarningDays,
       barcode: v.barcode,
+      grams_per_ml: dimensionOf(v.baseUnit as BaseUnit) === "count" ? null : v.gramsPerMl,
       updated_at: new Date().toISOString(),
     })
     .eq("id", v.productId)
@@ -349,6 +351,10 @@ export async function saveItemUnit(input: unknown): Promise<Result> {
   const parsed = unitSchema.safeParse(input)
   if (!parsed.success) return invalid(parsed.error)
   const v = parsed.data
+  if (v.id && !v.isPurchaseUnit) {
+    const blocked = await wouldRemoveLastPurchaseUnit(session, v.productId, v.id)
+    if (blocked) return { ok: false, error: blocked }
+  }
   const row = {
     name: v.name,
     factor: v.factor,
@@ -378,6 +384,23 @@ export async function saveItemUnit(input: unknown): Promise<Result> {
   return done([`/admin/inventory/products/${v.productId}`], data.id)
 }
 
+/**
+ * Invoice costs for weight and volume items are converted with the "Buy in" pack.
+ * Returns an error message if this change would leave such an item without one.
+ */
+async function wouldRemoveLastPurchaseUnit(session: AdminSession, productId: string, unitId: string): Promise<string | null> {
+  const [{ data: product }, { data: buyUnits }] = await Promise.all([
+    session.supabase.from("products").select("base_unit").eq("id", productId).maybeSingle(),
+    session.supabase.from("item_units").select("id").eq("product_id", productId).eq("is_purchase_unit", true),
+  ])
+  if (!product || product.base_unit === "each") return null
+  const ids = (buyUnits ?? []).map((u) => u.id as string)
+  if (ids.length === 1 && ids[0] === unitId) {
+    return "Weight and volume items need a pack marked \"Buy in\" so invoice prices convert correctly. Mark another pack first."
+  }
+  return null
+}
+
 const removeUnitSchema = z.object({ id: z.string().uuid(), productId: z.string().uuid() })
 
 export async function deleteItemUnit(input: unknown): Promise<Result> {
@@ -394,6 +417,8 @@ export async function deleteItemUnit(input: unknown): Promise<Result> {
   if (product?.count_unit_id === id) {
     return { ok: false, error: "This is the item's default count unit. Choose another one first." }
   }
+  const blocked = await wouldRemoveLastPurchaseUnit(session, productId, id)
+  if (blocked) return { ok: false, error: blocked }
   const { error } = await session.supabase.from("item_units").delete().eq("id", id).eq("product_id", productId)
   if (error) return dbError(error)
   return done([`/admin/inventory/products/${productId}`])

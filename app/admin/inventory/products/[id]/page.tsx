@@ -64,7 +64,7 @@ export default async function ProductHistoryPage({ params }: { params: Promise<{
   const { data: product } = await supabase
     .from("products")
     .select(
-      "id, sku, brand, name, container_size, units_per_case, order_unit, category, notes, product_locations(location_id, is_stocked, par_level), vendor, vendor_id, status, category_id, subcategory_id, item_kind, base_unit, count_method, count_unit_id, count_frequency, is_perishable, track_received_date, track_opened_date, track_expiry_date, shelf_life_days_after_receipt, shelf_life_days_after_opening, expiry_warning_days, barcode",
+      "id, sku, brand, name, container_size, units_per_case, order_unit, category, notes, product_locations(location_id, is_stocked, par_level), vendor, vendor_id, status, category_id, subcategory_id, item_kind, base_unit, count_method, count_unit_id, count_frequency, is_perishable, track_received_date, track_opened_date, track_expiry_date, shelf_life_days_after_receipt, shelf_life_days_after_opening, expiry_warning_days, barcode, grams_per_ml",
     )
     .eq("id", id)
     .maybeSingle()
@@ -147,7 +147,21 @@ export default async function ProductHistoryPage({ params }: { params: Promise<{
     .sort((a, b) =>
       a.vendor_id === product.vendor_id ? -1 : b.vendor_id === product.vendor_id ? 1 : a.vendor_name.localeCompare(b.vendor_name),
     )
+  // Mirrors public._legacy_each_factor: how many base units one invoiced "each" holds.
+  const buyPack = (unitRows ?? [])
+    .filter((u) => u.is_purchase_unit)
+    .sort((a, b) => Number(b.factor) - Number(a.factor))[0]
+  const smallestCountPack = (unitRows ?? [])
+    .filter((u) => u.is_count_unit)
+    .sort((a, b) => Number(a.factor) - Number(b.factor))[0]
+  const basePerEach = (unitsPerCase: number | null) => {
+    if (product.base_unit === "each") return 1
+    if (buyPack && unitsPerCase) return Number(buyPack.factor) / unitsPerCase
+    if (smallestCountPack) return Number(smallestCountPack.factor)
+    return 1
+  }
   const prices: PriceHistoryRow[] = (priceRows ?? []).map((p) => ({
+    cost_per_base: (num(p.cost_per_each) ?? 0) / (basePerEach(p.units_per_case) || 1),
     id: p.id,
     vendor_id: p.vendor_id,
     vendor_name: relName(p.vendors, "name") ?? "Vendor",
@@ -264,7 +278,18 @@ export default async function ProductHistoryPage({ params }: { params: Promise<{
             <span className="font-mono">{product.sku}</span>
           </>
         }
-        actions={<ProductStatusBadge status={product.status} />}
+        actions={
+          <div className="flex items-center gap-3">
+            <Link
+              href="/admin/inventory/stock"
+              className="text-sm text-muted-foreground underline-offset-4 hover:text-foreground hover:underline"
+              title="Find this item on the Stock page and choose Waste, spoilage, or loss"
+            >
+              Log waste
+            </Link>
+            <ProductStatusBadge status={product.status} />
+          </div>
+        }
       />
 
       <section aria-labelledby="details-heading" className="mb-10 flex flex-col gap-3">
@@ -323,8 +348,21 @@ export default async function ProductHistoryPage({ params }: { params: Promise<{
             shelfLifeDaysAfterOpening: product.shelf_life_days_after_opening,
             expiryWarningDays: product.expiry_warning_days,
             barcode: product.barcode,
+            gramsPerMl: num(product.grams_per_ml),
           }}
         />
+        {baseUnit !== "each" && !buyPack ? (
+          <p
+            role="status"
+            className="rounded-lg border border-destructive/40 bg-destructive/10 px-4 py-3 text-sm leading-relaxed text-foreground"
+          >
+            {
+              "No pack is marked \"Buy in\" yet. Invoice prices for this item can't be converted to a cost per "
+            }
+            {UNIT_CATALOG[baseUnit].label}
+            {" until you add the pack you order (bag, jug, case) below and mark it \"Buy in\"."}
+          </p>
+        ) : null}
         <div className="mt-4 grid gap-8 lg:grid-cols-2">
           <div className="flex flex-col gap-3">
             <div>
@@ -379,7 +417,11 @@ export default async function ProductHistoryPage({ params }: { params: Promise<{
           <h2 id="prices-heading" className="text-lg font-semibold text-foreground">
             Price history
           </h2>
-          <ProductPriceHistory rows={prices} />
+          <ProductPriceHistory
+            rows={prices}
+            baseLabel={baseUnit === "each" ? null : UNIT_CATALOG[baseUnit].label}
+            hasBuyPack={baseUnit === "each" || Boolean(buyPack)}
+          />
         </section>
       </div>
 
