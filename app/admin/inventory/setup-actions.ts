@@ -221,7 +221,6 @@ export async function deleteStorageArea(input: unknown): Promise<Result> {
 
 /* ---------- Item setup ---------- */
 
-const optionalDays = z.number().int().min(0).max(3650).nullable()
 
 const itemSetupSchema = z
   .object({
@@ -233,13 +232,6 @@ const itemSetupSchema = z
     countMethod: z.enum(["units", "packs", "partial", "weight", "volume", "keg"]),
     countUnitId: z.string().uuid().nullable(),
     countFrequency: z.enum(FREQUENCIES).nullable(),
-    isPerishable: z.boolean(),
-    trackReceivedDate: z.boolean(),
-    trackOpenedDate: z.boolean(),
-    trackExpiryDate: z.boolean(),
-    shelfLifeDaysAfterReceipt: optionalDays,
-    shelfLifeDaysAfterOpening: optionalDays,
-    expiryWarningDays: z.number().int().min(0).max(365),
     barcode: z
       .string()
       .trim()
@@ -248,9 +240,6 @@ const itemSetupSchema = z
       .transform((b) => (b ? b : null))
       .refine((b) => b === null || /^[A-Za-z0-9-]{4,64}$/.test(b), "Barcodes use 4–64 letters, numbers, or dashes."),
     gramsPerMl: z.number().finite().positive("Density must be more than zero.").max(25, "That density is too high.").nullable().default(null),
-  })
-  .refine((v) => v.itemKind === "consumable" || !v.isPerishable, {
-    message: "Reusable items can't be perishable.",
   })
 
 export async function saveItemSetup(input: unknown): Promise<Result> {
@@ -293,7 +282,6 @@ export async function saveItemSetup(input: unknown): Promise<Result> {
     }
   }
 
-  const perishable = v.isPerishable
   const { error } = await db
     .from("products")
     .update({
@@ -304,13 +292,6 @@ export async function saveItemSetup(input: unknown): Promise<Result> {
       count_method: v.countMethod,
       count_unit_id: v.countUnitId,
       count_frequency: v.countFrequency,
-      is_perishable: perishable,
-      track_received_date: perishable && v.trackReceivedDate,
-      track_opened_date: perishable && v.trackOpenedDate,
-      track_expiry_date: perishable && v.trackExpiryDate,
-      shelf_life_days_after_receipt: perishable ? v.shelfLifeDaysAfterReceipt : null,
-      shelf_life_days_after_opening: perishable ? v.shelfLifeDaysAfterOpening : null,
-      expiry_warning_days: v.expiryWarningDays,
       barcode: v.barcode,
       grams_per_ml: dimensionOf(v.baseUnit as BaseUnit) === "count" ? null : v.gramsPerMl,
       updated_at: new Date().toISOString(),

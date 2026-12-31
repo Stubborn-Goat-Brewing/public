@@ -5,7 +5,6 @@ import { toast } from "sonner"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
-import { Switch } from "@/components/ui/switch"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { saveItemSetup } from "@/app/admin/inventory/setup-actions"
 import {
@@ -133,13 +132,6 @@ export interface ItemSetupValues {
   countMethod: CountMethod
   countUnitId: string | null
   countFrequency: Frequency | null
-  isPerishable: boolean
-  trackReceivedDate: boolean
-  trackOpenedDate: boolean
-  trackExpiryDate: boolean
-  shelfLifeDaysAfterReceipt: number | null
-  shelfLifeDaysAfterOpening: number | null
-  expiryWarningDays: number
   barcode: string | null
   gramsPerMl: number | null
 }
@@ -157,13 +149,6 @@ export const NEW_ITEM_SETUP: ItemSetupFieldValues = {
   countMethod: "units",
   countUnitId: null,
   countFrequency: null,
-  isPerishable: false,
-  trackReceivedDate: false,
-  trackOpenedDate: false,
-  trackExpiryDate: false,
-  shelfLifeDaysAfterReceipt: null,
-  shelfLifeDaysAfterOpening: null,
-  expiryWarningDays: 2,
   barcode: null,
   gramsPerMl: null,
 }
@@ -247,7 +232,6 @@ export function ItemSetupFields({
   const category = categories.find((c) => c.id === v.categoryId)
   const subcategory = category?.subcategories.find((s) => s.id === v.subcategoryId)
   const inheritedFrequency = subcategory?.frequency_override ?? category?.default_frequency ?? "weekly"
-  const days = (value: string) => (value === "" ? null : Math.max(0, Math.trunc(Number(value)) || 0))
 
   return (
     <>
@@ -299,9 +283,7 @@ export function ItemSetupFields({
           <Label htmlFor="item-kind">Type</Label>
           <Select
             value={v.itemKind}
-            onValueChange={(val) =>
-              onChange(val === "reusable" ? { itemKind: "reusable", isPerishable: false } : { itemKind: val as ItemKind })
-            }
+            onValueChange={(val) => set("itemKind", val as ItemKind)}
           >
             <SelectTrigger id="item-kind">
               <SelectValue />
@@ -415,80 +397,6 @@ export function ItemSetupFields({
           onChange={(value) => set("gramsPerMl", value)}
         />
       ) : null}
-
-      <fieldset className="flex flex-col gap-4">
-        <legend className="mb-3 text-sm font-medium text-foreground">Dates and expiry</legend>
-        <div className="flex items-center gap-3">
-          <Switch
-            id="item-perishable"
-            checked={v.isPerishable}
-            disabled={v.itemKind === "reusable"}
-            onCheckedChange={(c) => set("isPerishable", c)}
-          />
-          <Label htmlFor="item-perishable">
-            Perishable
-            {v.itemKind === "reusable" ? (
-              <span className="ml-2 text-xs font-normal text-muted-foreground">Not available for reusable items</span>
-            ) : null}
-          </Label>
-        </div>
-        {v.isPerishable ? (
-          <div className="flex flex-col gap-4">
-            <div className="flex flex-wrap gap-x-6 gap-y-3">
-              {(
-                [
-                  ["trackReceivedDate", "Track received date"],
-                  ["trackOpenedDate", "Track opened date"],
-                  ["trackExpiryDate", "Track printed expiry date"],
-                ] as const
-              ).map(([key, label]) => (
-                <div key={key} className="flex items-center gap-2">
-                  <Switch id={`item-${key}`} checked={v[key]} onCheckedChange={(c) => set(key, c)} />
-                  <Label htmlFor={`item-${key}`}>{label}</Label>
-                </div>
-              ))}
-            </div>
-            <div className="grid gap-4 sm:grid-cols-3">
-              <div className="flex flex-col gap-1.5">
-                <Label htmlFor="item-life-receipt">Good for (days after receipt)</Label>
-                <Input
-                  id="item-life-receipt"
-                  type="number"
-                  inputMode="numeric"
-                  min={0}
-                  max={3650}
-                  value={v.shelfLifeDaysAfterReceipt ?? ""}
-                  onChange={(e) => set("shelfLifeDaysAfterReceipt", days(e.target.value))}
-                />
-              </div>
-              <div className="flex flex-col gap-1.5">
-                <Label htmlFor="item-life-opening">Good for (days after opening)</Label>
-                <Input
-                  id="item-life-opening"
-                  type="number"
-                  inputMode="numeric"
-                  min={0}
-                  max={3650}
-                  value={v.shelfLifeDaysAfterOpening ?? ""}
-                  onChange={(e) => set("shelfLifeDaysAfterOpening", days(e.target.value))}
-                />
-              </div>
-              <div className="flex flex-col gap-1.5">
-                <Label htmlFor="item-warning">Warn this many days before</Label>
-                <Input
-                  id="item-warning"
-                  type="number"
-                  inputMode="numeric"
-                  min={0}
-                  max={365}
-                  value={v.expiryWarningDays}
-                  onChange={(e) => set("expiryWarningDays", Math.min(365, days(e.target.value) ?? 0))}
-                />
-              </div>
-            </div>
-          </div>
-        ) : null}
-      </fieldset>
     </>
   )
 }

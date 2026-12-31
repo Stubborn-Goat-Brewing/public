@@ -338,7 +338,7 @@ export function ReceiveDialog({
                     </div>
                   ) : null}
                   <div className="flex flex-col gap-1.5">
-                    <Label htmlFor={id("expires")}>Expires{r.perishable ? "" : " (optional)"}</Label>
+                    <Label htmlFor={id("expires")}>Expires (optional)</Label>
                     <Input
                       id={id("expires")}
                       type="date"
