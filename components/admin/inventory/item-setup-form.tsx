@@ -18,7 +18,111 @@ import {
   type Frequency,
   type ItemKind,
 } from "@/lib/inventory/item-setup"
-import { BASE_UNITS, UNIT_CATALOG, type BaseUnit, type CountMethod } from "@/lib/inventory/units"
+import { BASE_UNITS, UNIT_CATALOG, dimensionOf, type BaseUnit, type CountMethod } from "@/lib/inventory/units"
+
+const MEASURE_ML = { cup: 236.588, tbsp: 14.7868, tsp: 4.92892, fl_oz: 29.5735, mL: 1 } as const
+const MEASURE_LABELS: Record<keyof typeof MEASURE_ML, string> = { cup: "cup", tbsp: "tbsp", tsp: "tsp", fl_oz: "fl oz", mL: "mL" }
+const WEIGHT_G = { g: 1, oz_wt: 28.3495, lb: 453.592 } as const
+const WEIGHT_LABELS: Record<keyof typeof WEIGHT_G, string> = { g: "g", oz_wt: "oz", lb: "lb" }
+type Measure = keyof typeof MEASURE_ML
+type Weight = keyof typeof WEIGHT_G
+
+/**
+ * Captures how much a measured volume weighs ("1/4 cup = 30 g"), stored as grams per mL,
+ * so recipes in cups or spoons can be converted for items stocked by weight (and vice versa).
+ */
+function DensityField({ gramsPerMl, onChange }: { gramsPerMl: number | null; onChange: (value: number | null) => void }) {
+  const [volQty, setVolQty] = useState("1")
+  const [volUnit, setVolUnit] = useState<Measure>("cup")
+  const [wtQty, setWtQty] = useState(gramsPerMl ? String(Math.round(gramsPerMl * MEASURE_ML.cup * 10) / 10) : "")
+  const [wtUnit, setWtUnit] = useState<Weight>("g")
+
+  function update(next: { volQty?: string; volUnit?: Measure; wtQty?: string; wtUnit?: Weight }) {
+    const vq = next.volQty ?? volQty
+    const vu = next.volUnit ?? volUnit
+    const wq = next.wtQty ?? wtQty
+    const wu = next.wtUnit ?? wtUnit
+    if (next.volQty !== undefined) setVolQty(vq)
+    if (next.volUnit) setVolUnit(vu)
+    if (next.wtQty !== undefined) setWtQty(wq)
+    if (next.wtUnit) setWtUnit(wu)
+    const vol = parseAmount(vq)
+    const wt = parseAmount(wq)
+    onChange(vol && wt ? Math.round(((wt * WEIGHT_G[wu]) / (vol * MEASURE_ML[vu])) * 10000) / 10000 : null)
+  }
+
+  return (
+    <fieldset className="flex flex-col gap-3">
+      <legend className="mb-3 text-sm font-medium text-foreground">Weight to volume (optional)</legend>
+      <p id="item-density-hint" className="text-xs leading-relaxed text-muted-foreground">
+        {
+          "Lets recipes measured in cups or spoons use this item. Copy it from the spec sheet or weigh a level measure, e.g. 1/4 cup = 30 g. Leave blank if recipes use the same kind of unit you stock in."
+        }
+      </p>
+      <div className="flex flex-wrap items-center gap-2">
+        <Input
+          aria-label="Measured amount"
+          aria-describedby="item-density-hint"
+          className="w-20"
+          inputMode="decimal"
+          value={volQty}
+          placeholder="1/4"
+          onChange={(e) => update({ volQty: e.target.value })}
+        />
+        <Select value={volUnit} onValueChange={(val) => update({ volUnit: val as Measure })}>
+          <SelectTrigger className="w-24" aria-label="Volume unit">
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            {(Object.keys(MEASURE_ML) as Measure[]).map((u) => (
+              <SelectItem key={u} value={u}>
+                {MEASURE_LABELS[u]}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+        <span className="text-sm text-muted-foreground">weighs</span>
+        <Input
+          aria-label="Weight of that amount"
+          className="w-24"
+          inputMode="decimal"
+          value={wtQty}
+          placeholder="30"
+          onChange={(e) => update({ wtQty: e.target.value })}
+        />
+        <Select value={wtUnit} onValueChange={(val) => update({ wtUnit: val as Weight })}>
+          <SelectTrigger className="w-20" aria-label="Weight unit">
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            {(Object.keys(WEIGHT_G) as Weight[]).map((u) => (
+              <SelectItem key={u} value={u}>
+                {WEIGHT_LABELS[u]}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+      </div>
+      {gramsPerMl ? (
+        <p className="text-xs text-muted-foreground" aria-live="polite">
+          {`1 cup ≈ ${Math.round(gramsPerMl * MEASURE_ML.cup * 10) / 10} g · 1 tbsp ≈ ${Math.round(gramsPerMl * MEASURE_ML.tbsp * 10) / 10} g`}
+        </p>
+      ) : null}
+    </fieldset>
+  )
+}
+
+/** Parses "30", "0.25", "1/4", or "1 1/2". */
+function parseAmount(raw: string): number | null {
+  const s = raw.trim()
+  if (!s) return null
+  const mixed = s.match(/^(\d+)\s+(\d+)\/(\d+)$/)
+  if (mixed) return Number(mixed[3]) > 0 ? Number(mixed[1]) + Number(mixed[2]) / Number(mixed[3]) : null
+  const frac = s.match(/^(\d+)\/(\d+)$/)
+  if (frac) return Number(frac[2]) > 0 ? Number(frac[1]) / Number(frac[2]) : null
+  const n = Number(s)
+  return Number.isFinite(n) && n > 0 ? n : null
+}
 
 export interface ItemSetupValues {
   productId: string
@@ -37,6 +141,7 @@ export interface ItemSetupValues {
   shelfLifeDaysAfterOpening: number | null
   expiryWarningDays: number
   barcode: string | null
+  gramsPerMl: number | null
 }
 
 export type ItemSetupFieldValues = Omit<ItemSetupValues, "productId">
@@ -60,6 +165,7 @@ export const NEW_ITEM_SETUP: ItemSetupFieldValues = {
   shelfLifeDaysAfterOpening: null,
   expiryWarningDays: 2,
   barcode: null,
+  gramsPerMl: null,
 }
 
 export interface CategoryOption {
@@ -301,6 +407,14 @@ export function ItemSetupFields({
           </Select>
         </div>
       </fieldset>
+
+      {dimensionOf(v.baseUnit) !== "count" ? (
+        <DensityField
+          key={v.baseUnit}
+          gramsPerMl={v.gramsPerMl}
+          onChange={(value) => set("gramsPerMl", value)}
+        />
+      ) : null}
 
       <fieldset className="flex flex-col gap-4">
         <legend className="mb-3 text-sm font-medium text-foreground">Dates and expiry</legend>

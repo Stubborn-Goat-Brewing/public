@@ -17,6 +17,7 @@ export interface PriceHistoryRow {
   unit_price: number
   units_per_case: number
   cost_per_each: number
+  cost_per_base: number
 }
 
 function Change({ value }: { value: number | null }) {
@@ -29,7 +30,17 @@ function Change({ value }: { value: number | null }) {
 }
 
 /** Rows must be sorted newest first. */
-export function ProductPriceHistory({ rows }: { rows: PriceHistoryRow[] }) {
+export function ProductPriceHistory({
+  rows,
+  baseLabel = null,
+  hasBuyPack = true,
+}: {
+  rows: PriceHistoryRow[]
+  /** Base unit label (e.g. "oz") for weight/volume items; null for items counted as each. */
+  baseLabel?: string | null
+  hasBuyPack?: boolean
+}) {
+  const showBase = Boolean(baseLabel) && hasBuyPack
   const byVendor = new Map<string, PriceHistoryRow[]>()
   for (const r of rows) byVendor.set(r.vendor_id, [...(byVendor.get(r.vendor_id) ?? []), r])
   const summaries = [...byVendor.values()].map((list) => {
@@ -69,6 +80,12 @@ export function ProductPriceHistory({ rows }: { rows: PriceHistoryRow[] }) {
               {formatMoney(latest.cost_per_each, 4)}
               <span className="ml-1 text-sm font-normal text-muted-foreground">per unit</span>
             </p>
+            {showBase ? (
+              <p className="-mt-1 text-sm tabular-nums text-foreground">
+                {formatMoney(latest.cost_per_base, 4)}
+                <span className="ml-1 text-muted-foreground">{`per ${baseLabel} · used for recipe costing`}</span>
+              </p>
+            ) : null}
             <dl className="grid grid-cols-2 gap-x-3 gap-y-1 text-xs leading-relaxed">
               <dt className="text-muted-foreground">Last paid</dt>
               <dd className="text-right tabular-nums text-foreground">
@@ -101,6 +118,7 @@ export function ProductPriceHistory({ rows }: { rows: PriceHistoryRow[] }) {
               <TableHead className="text-right">Qty</TableHead>
               <TableHead className="text-right">Price</TableHead>
               <TableHead className="text-right">Per unit</TableHead>
+              {showBase ? <TableHead className="text-right">{`Per ${baseLabel}`}</TableHead> : null}
               <TableHead className="text-right">Change</TableHead>
             </TableRow>
           </TableHeader>
@@ -128,6 +146,9 @@ export function ProductPriceHistory({ rows }: { rows: PriceHistoryRow[] }) {
                   </TableCell>
                   <TableCell className="text-right tabular-nums">{formatMoney(r.unit_price)}</TableCell>
                   <TableCell className="text-right tabular-nums">{formatMoney(r.cost_per_each, 4)}</TableCell>
+                  {showBase ? (
+                    <TableCell className="text-right tabular-nums">{formatMoney(r.cost_per_base, 4)}</TableCell>
+                  ) : null}
                   <TableCell className="text-right">
                     <Change value={prev ? pctChange(prev.cost_per_each, r.cost_per_each) : null} />
                   </TableCell>
@@ -138,8 +159,10 @@ export function ProductPriceHistory({ rows }: { rows: PriceHistoryRow[] }) {
         </Table>
       </div>
       <p className="text-xs leading-relaxed text-muted-foreground">
-        Per unit = case price ÷ units per case at the time of the invoice. Change compares with the previous invoice
-        from the same vendor.
+        Per unit = case price ÷ units per case at the time of the invoice.
+        {showBase ? ` Per ${baseLabel} uses the size of the pack marked "Buy in".` : ""}
+        {baseLabel && !hasBuyPack ? ` Mark a "Buy in" pack to see cost per ${baseLabel}.` : ""} Change compares with the
+        previous invoice from the same vendor.
       </p>
     </div>
   )
