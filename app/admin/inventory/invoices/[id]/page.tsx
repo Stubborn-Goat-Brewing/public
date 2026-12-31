@@ -32,6 +32,7 @@ type PaymentValues = {
   method?: string | null
   reference?: string | null
   notes?: string | null
+  receipt_name?: string | null
 }
 
 type PaymentAuditRow = {
@@ -68,6 +69,12 @@ function describePaymentChange(row: PaymentAuditRow): PaymentHistoryEntry {
   if ((before.reference ?? "") !== (after.reference ?? ""))
     changes.push(`reference ${before.reference || "(none)"} to ${after.reference || "(none)"}`)
   if ((before.notes ?? "") !== (after.notes ?? "")) changes.push("notes")
+  const receiptChanged = (before.receipt_name ?? "") !== (after.receipt_name ?? "")
+  if (receiptChanged && !before.receipt_name && after.receipt_name) {
+    return { ...base, action: "Edited", summary: `${paymentLabel(before)}: attached receipt ${after.receipt_name}` }
+  }
+  if (receiptChanged && before.receipt_name && !after.receipt_name) changes.push("removed receipt")
+  else if (receiptChanged) changes.push("replaced receipt")
   return {
     ...base,
     action: "Edited",
@@ -108,7 +115,7 @@ export default async function InvoicePage({ params }: { params: Promise<{ id: st
       .order("created_at"),
     supabase
       .from("invoice_payments")
-      .select("id, amount, paid_on, method, reference, notes, created_by_email")
+      .select("id, amount, paid_on, method, reference, notes, created_by_email, receipt_path, receipt_name")
       .eq("invoice_id", id)
       .order("paid_on")
       .order("created_at"),
@@ -122,6 +129,12 @@ export default async function InvoicePage({ params }: { params: Promise<{ id: st
     supabase.rpc("invoice_payment_history", { p_invoice_id: id }),
   ])
   const paymentHistory: PaymentHistoryEntry[] = ((historyRows ?? []) as PaymentAuditRow[]).map(describePaymentChange)
+  const receiptPaths = (payments ?? []).map((p) => p.receipt_path).filter((p): p is string => Boolean(p))
+  const receiptUrls = new Map<string, string>()
+  if (receiptPaths.length) {
+    const { data: signedReceipts } = await supabase.storage.from("invoices").createSignedUrls(receiptPaths, 60 * 60)
+    for (const s of signedReceipts ?? []) if (s.path && s.signedUrl) receiptUrls.set(s.path, s.signedUrl)
+  }
   const linkedOrders: OrderRef[] = (links ?? []).map((l) => {
     const po = (Array.isArray(l.purchase_orders) ? l.purchase_orders[0] : l.purchase_orders) as {
       order_number: number
@@ -263,6 +276,9 @@ export default async function InvoicePage({ params }: { params: Promise<{ id: st
         reference: p.reference,
         notes: p.notes,
         by: p.created_by_email ? (nameOf(p.created_by_email) ?? null) : null,
+        receipt: p.receipt_path
+          ? { name: p.receipt_name ?? "Receipt", url: receiptUrls.get(p.receipt_path) ?? null }
+          : null,
       }))}
       canPay={hasAny(permissions, "invoices.pay")}
       paymentHistory={paymentHistory}
