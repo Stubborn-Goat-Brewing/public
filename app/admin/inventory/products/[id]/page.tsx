@@ -64,7 +64,7 @@ export default async function ProductHistoryPage({ params }: { params: Promise<{
   const { data: product } = await supabase
     .from("products")
     .select(
-      "id, sku, brand, name, container_size, units_per_case, order_unit, category, notes, product_locations(location_id, is_stocked, par_level), vendor, vendor_id, status, category_id, subcategory_id, item_kind, base_unit, count_method, count_unit_id, count_frequency, is_perishable, track_received_date, track_opened_date, track_expiry_date, shelf_life_days_after_receipt, shelf_life_days_after_opening, expiry_warning_days, barcode, grams_per_ml",
+      "id, sku, brand, name, container_size, units_per_case, order_unit, category, notes, product_locations(location_id, is_stocked, par_level), vendor, vendor_id, status, category_id, subcategory_id, item_kind, base_unit, count_method, count_unit_id, count_frequency, barcode, grams_per_ml",
     )
     .eq("id", id)
     .maybeSingle()
@@ -340,13 +340,6 @@ export default async function ProductHistoryPage({ params }: { params: Promise<{
             countMethod: product.count_method,
             countUnitId: product.count_unit_id,
             countFrequency: product.count_frequency,
-            isPerishable: product.is_perishable,
-            trackReceivedDate: product.track_received_date,
-            trackOpenedDate: product.track_opened_date,
-            trackExpiryDate: product.track_expiry_date,
-            shelfLifeDaysAfterReceipt: product.shelf_life_days_after_receipt,
-            shelfLifeDaysAfterOpening: product.shelf_life_days_after_opening,
-            expiryWarningDays: product.expiry_warning_days,
             barcode: product.barcode,
             gramsPerMl: num(product.grams_per_ml),
           }}

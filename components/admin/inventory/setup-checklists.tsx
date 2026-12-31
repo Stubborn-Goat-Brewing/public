@@ -208,13 +208,6 @@ function ChecklistForm({
       {isCheck ? (
         <div className="flex flex-col gap-3">
           <ToggleRow
-            id={`${idBase}-perish`}
-            label="Include perishables"
-            hint="Adds every perishable item, whatever its category."
-            checked={v.include_perishables}
-            onChange={(c) => set("include_perishables", c)}
-          />
-          <ToggleRow
             id={`${idBase}-stations`}
             label="Check service stations too"
             hint="Each item is also listed at the stations it's stocked in."

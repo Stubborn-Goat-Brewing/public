@@ -47,7 +47,7 @@ export async function saveChecklist(input: unknown): Promise<Result> {
     name: v.name,
     checklist_type: v.checklistType,
     category_ids: categoryIds,
-    include_perishables: isCheck && v.includePerishables,
+    include_perishables: false,
     include_stations: isCheck && v.includeStations,
     critical_only: isCheck && v.criticalOnly,
     is_active: v.isActive,
