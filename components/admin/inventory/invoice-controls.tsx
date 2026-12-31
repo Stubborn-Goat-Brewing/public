@@ -3,7 +3,21 @@
 import { useState, useTransition } from "react"
 import Link from "next/link"
 import { useRouter } from "next/navigation"
-import { AlertTriangle, Ban, Check, Link2, Loader2, Pencil, RefreshCw, RotateCcw, Trash2, Unlink } from "lucide-react"
+import { createClient } from "@supabase/supabase-js"
+import {
+  AlertTriangle,
+  Ban,
+  Check,
+  Link2,
+  Loader2,
+  Paperclip,
+  Pencil,
+  RefreshCw,
+  RotateCcw,
+  Trash2,
+  Unlink,
+  X,
+} from "lucide-react"
 import { toast } from "sonner"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
@@ -20,8 +34,11 @@ import {
   DialogTrigger,
 } from "@/components/ui/dialog"
 import {
+  attachPaymentReceipt,
   confirmNotDuplicate,
   deleteInvoicePayment,
+  removePaymentReceipt,
+  startPaymentReceiptUpload,
   endInvoiceDispute,
   linkInvoiceOrder,
   recordInvoicePayment,
@@ -39,7 +56,10 @@ import {
   PAYMENT_METHODS,
   PAYMENT_METHOD_LABEL,
   PAYMENT_STATUS_LABEL,
+  RECEIPT_ACCEPT,
+  RECEIPT_MAX_BYTES,
   formatMoney,
+  receiptContentType,
   type InvoiceStatus,
   type PaymentMethod,
   type PaymentStatus,
@@ -85,6 +105,7 @@ export interface InvoicePayment {
   reference: string | null
   notes: string | null
   by: string | null
+  receipt: { name: string; url: string | null } | null
 }
 
 export interface PaymentHistoryEntry {
@@ -467,6 +488,21 @@ function PaymentsSection({
                 {p.reference ? ` ${p.reference}` : ""}
                 {p.notes ? <span className="text-muted-foreground"> · {p.notes}</span> : null}
                 {p.by ? <span className="text-muted-foreground"> · {p.by}</span> : null}
+                {p.receipt?.url ? (
+                  <>
+                    {" · "}
+                    <a
+                      href={p.receipt.url}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center gap-1 text-primary underline-offset-4 hover:underline"
+                    >
+                      <Paperclip className="h-3.5 w-3.5" aria-hidden="true" />
+                      Receipt
+                      <span className="sr-only">{`: ${p.receipt.name} (opens in a new tab)`}</span>
+                    </a>
+                  </>
+                ) : null}
               </span>
               <span className="flex items-center gap-1">
                 <span className={cn("tabular-nums", p.amount < 0 ? "text-destructive" : "text-foreground")}>
@@ -603,10 +639,16 @@ function PaymentDialog({
   const [reference, setReference] = useState("")
   const [notes, setNotes] = useState("")
   const [key, setKey] = useState("")
+  const [receiptFile, setReceiptFile] = useState<File | null>(null)
+  const [removeReceipt, setRemoveReceipt] = useState(false)
+  const [fileInputKey, setFileInputKey] = useState(0)
 
   function onOpenChange(next: boolean) {
     setOpen(next)
     if (!next) return
+    setReceiptFile(null)
+    setRemoveReceipt(false)
+    setFileInputKey((k) => k + 1)
     if (payment) {
       setAmount(payment.amount.toFixed(2))
       setPaidOn(payment.paid_on)
@@ -626,15 +668,47 @@ function PaymentDialog({
     const value = parseMoney(amount)
     if (value === null || value === "invalid" || value === 0) return void toast.error("Enter a payment amount.")
     const fields = { amount: value, paidOn, method, reference: reference || null, notes: notes || null }
+    const file = receiptFile
     run(
-      () =>
-        payment
-          ? updateInvoicePayment({ paymentId: payment.id, ...fields })
-          : recordInvoicePayment({ invoiceId, ...fields, idempotencyKey: key }),
+      async () => {
+        const saved = payment
+          ? await updateInvoicePayment({ paymentId: payment.id, ...fields })
+          : await recordInvoicePayment({ invoiceId, ...fields, idempotencyKey: key })
+        if (!saved?.ok) return saved
+        const paymentId = payment?.id ?? saved.id
+        if (!paymentId) return { ok: true }
+        if (file) {
+          const uploaded = await uploadReceipt(paymentId, file)
+          if (!uploaded.ok) {
+            return { ok: false, error: `Payment saved, but the receipt didn't upload. ${uploaded.error ?? ""}`.trim() }
+          }
+        } else if (removeReceipt && payment?.receipt) {
+          const removed = await removePaymentReceipt(paymentId)
+          if (!removed?.ok) return { ok: false, error: `Payment saved, but the receipt wasn't removed. ${removed?.error ?? ""}`.trim() }
+        }
+        return { ok: true }
+      },
       payment ? "Payment updated." : value < 0 ? "Refund recorded." : "Payment recorded.",
       () => setOpen(false),
     )
   }
+
+  function chooseReceipt(file: File | null) {
+    if (file && !receiptContentType(file.name)) {
+      toast.error("Upload a PDF or photo (JPG, PNG, WEBP, or HEIC).")
+      setFileInputKey((k) => k + 1)
+      return setReceiptFile(null)
+    }
+    if (file && file.size > RECEIPT_MAX_BYTES) {
+      toast.error("Receipts must be 20 MB or smaller.")
+      setFileInputKey((k) => k + 1)
+      return setReceiptFile(null)
+    }
+    setReceiptFile(file)
+    if (file) setRemoveReceipt(false)
+  }
+
+  const currentReceipt = payment?.receipt && !removeReceipt && !receiptFile ? payment.receipt : null
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -689,6 +763,55 @@ function PaymentDialog({
         <Field id="pay-notes" label="Notes">
           <Textarea id="pay-notes" maxLength={500} rows={2} value={notes} onChange={(e) => setNotes(e.target.value)} />
         </Field>
+        <div className="flex flex-col gap-1.5">
+          <Label htmlFor="pay-receipt">
+            Receipt <span className="font-normal text-muted-foreground">(optional)</span>
+          </Label>
+          {currentReceipt ? (
+            <div className="flex items-center justify-between gap-2 rounded-md border border-border px-3 py-2 text-sm">
+              <span className="flex min-w-0 items-center gap-2 text-foreground">
+                <Paperclip className="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden="true" />
+                {currentReceipt.url ? (
+                  <a
+                    href={currentReceipt.url}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="truncate underline-offset-4 hover:underline"
+                  >
+                    {currentReceipt.name}
+                  </a>
+                ) : (
+                  <span className="truncate">{currentReceipt.name}</span>
+                )}
+              </span>
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon"
+                className="h-7 w-7 shrink-0"
+                aria-label={`Remove receipt ${currentReceipt.name}`}
+                onClick={() => setRemoveReceipt(true)}
+              >
+                <X className="h-4 w-4" aria-hidden="true" />
+              </Button>
+            </div>
+          ) : null}
+          <Input
+            key={fileInputKey}
+            id="pay-receipt"
+            type="file"
+            accept={RECEIPT_ACCEPT}
+            aria-describedby="pay-receipt-help"
+            onChange={(e) => chooseReceipt(e.target.files?.[0] ?? null)}
+          />
+          <p id="pay-receipt-help" className="text-xs leading-relaxed text-muted-foreground">
+            {payment?.receipt && removeReceipt && !receiptFile
+              ? "The current receipt will be removed when you save."
+              : currentReceipt
+                ? "Choosing a file replaces the current receipt."
+                : "PDF or photo, up to 20 MB."}
+          </p>
+        </div>
         <DialogFooter>
           <Button variant="outline" onClick={() => setOpen(false)}>
             Cancel
@@ -701,6 +824,19 @@ function PaymentDialog({
       </DialogContent>
     </Dialog>
   )
+}
+
+async function uploadReceipt(paymentId: string, file: File): Promise<Result> {
+  const contentType = receiptContentType(file.name)
+  if (!contentType) return { ok: false, error: "Upload a PDF or photo (JPG, PNG, WEBP, or HEIC)." }
+  const started = await startPaymentReceiptUpload({ paymentId, fileName: file.name, fileSize: file.size })
+  if (!started?.ok || !started.path || !started.token) return { ok: false, error: started?.error }
+  const storage = createClient(process.env.NEXT_PUBLIC_SUPABASE_URL!, process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!, {
+    auth: { persistSession: false },
+  }).storage
+  const { error } = await storage.from("invoices").uploadToSignedUrl(started.path, started.token, file, { contentType })
+  if (error) return { ok: false, error: "Check your connection and try again." }
+  return attachPaymentReceipt({ paymentId, path: started.path, fileName: file.name, fileSize: file.size })
 }
 
 function NoteDialog({

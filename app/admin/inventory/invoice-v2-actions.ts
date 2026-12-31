@@ -4,9 +4,10 @@ import { revalidatePath } from "next/cache"
 import { z } from "zod"
 import { getAdminSession } from "@/lib/admin/guard"
 import type { Permission } from "@/lib/admin/permissions"
-import { PAYMENT_METHODS } from "@/lib/inventory/invoices"
+import { PAYMENT_METHODS, RECEIPT_MAX_BYTES, receiptExtension } from "@/lib/inventory/invoices"
 
-type Result = { ok: boolean; error?: string }
+type Result = { ok: boolean; error?: string; id?: string }
+type ReceiptUploadResult = Result & { path?: string; token?: string }
 
 const UNAUTHORIZED: Result = { ok: false, error: "You do not have permission to do that, or your session expired." }
 const uuid = z.string().uuid()
@@ -17,10 +18,10 @@ const amount = z.number().min(0).max(1_000_000).nullable()
 async function call(permission: Permission, fn: string, args: Record<string, unknown>): Promise<Result> {
   const session = await getAdminSession(permission)
   if (!session) return UNAUTHORIZED
-  const { error } = await session.supabase.rpc(fn, args)
+  const { data, error } = await session.supabase.rpc(fn, args)
   if (error) return { ok: false, error: error.message }
   revalidatePath("/admin/inventory", "layout")
-  return { ok: true }
+  return { ok: true, id: typeof data === "string" ? data : undefined }
 }
 
 function invalid(error: z.ZodError): Result {
@@ -155,7 +156,82 @@ export async function updateInvoicePayment(input: unknown): Promise<Result> {
 export async function deleteInvoicePayment(paymentId: unknown): Promise<Result> {
   const parsed = uuid.safeParse(paymentId)
   if (!parsed.success) return invalid(parsed.error)
-  return call("invoices.pay", "delete_invoice_payment", { p_payment_id: parsed.data })
+  const session = await getAdminSession("invoices.pay")
+  if (!session) return UNAUTHORIZED
+  const { data: payment } = await session.supabase
+    .from("invoice_payments")
+    .select("receipt_path")
+    .eq("id", parsed.data)
+    .maybeSingle()
+  const { error } = await session.supabase.rpc("delete_invoice_payment", { p_payment_id: parsed.data })
+  if (error) return { ok: false, error: error.message }
+  if (payment?.receipt_path) await session.supabase.storage.from("invoices").remove([payment.receipt_path])
+  revalidatePath("/admin/inventory", "layout")
+  return { ok: true }
+}
+
+export async function startPaymentReceiptUpload(input: unknown): Promise<ReceiptUploadResult> {
+  const parsed = z
+    .object({
+      paymentId: uuid,
+      fileName: z.string().trim().min(1).max(200),
+      fileSize: z.number().int().positive().max(RECEIPT_MAX_BYTES, "Receipts must be 20 MB or smaller."),
+    })
+    .safeParse(input)
+  if (!parsed.success) return invalid(parsed.error)
+  const ext = receiptExtension(parsed.data.fileName)
+  if (!ext) return { ok: false, error: "Upload a PDF or photo (JPG, PNG, WEBP, or HEIC)." }
+
+  const session = await getAdminSession("invoices.pay")
+  if (!session) return UNAUTHORIZED
+  const { data: payment } = await session.supabase
+    .from("invoice_payments")
+    .select("id, invoice_id")
+    .eq("id", parsed.data.paymentId)
+    .maybeSingle()
+  if (!payment) return { ok: false, error: "Payment not found." }
+
+  const path = `receipts/${payment.invoice_id}/${payment.id}/${crypto.randomUUID()}.${ext}`
+  const { data: signed, error } = await session.supabase.storage.from("invoices").createSignedUploadUrl(path)
+  if (error || !signed) return { ok: false, error: "Couldn't start the receipt upload." }
+  return { ok: true, path: signed.path, token: signed.token }
+}
+
+export async function attachPaymentReceipt(input: unknown): Promise<Result> {
+  const parsed = z
+    .object({
+      paymentId: uuid,
+      path: z.string().min(1).max(300),
+      fileName: z.string().trim().min(1).max(200),
+      fileSize: z.number().int().positive().max(RECEIPT_MAX_BYTES),
+    })
+    .safeParse(input)
+  if (!parsed.success) return invalid(parsed.error)
+  return setReceipt(parsed.data.paymentId, parsed.data.path, parsed.data.fileName, parsed.data.fileSize)
+}
+
+export async function removePaymentReceipt(paymentId: unknown): Promise<Result> {
+  const parsed = uuid.safeParse(paymentId)
+  if (!parsed.success) return invalid(parsed.error)
+  return setReceipt(parsed.data, null, null, null)
+}
+
+async function setReceipt(paymentId: string, path: string | null, name: string | null, size: number | null): Promise<Result> {
+  const session = await getAdminSession("invoices.pay")
+  if (!session) return UNAUTHORIZED
+  const { data: replaced, error } = await session.supabase.rpc("set_invoice_payment_receipt", {
+    p_payment_id: paymentId,
+    p_path: path,
+    p_name: name,
+    p_size: size,
+  })
+  if (error) {
+    if (path) await session.supabase.storage.from("invoices").remove([path])
+    return { ok: false, error: error.message }
+  }
+  if (typeof replaced === "string" && replaced) await session.supabase.storage.from("invoices").remove([replaced])
+  revalidatePath("/admin/inventory", "layout")
+  return { ok: true }
 }
 
 export async function setInvoiceScheduled(input: unknown): Promise<Result> {

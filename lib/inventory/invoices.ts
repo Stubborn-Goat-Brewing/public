@@ -59,6 +59,31 @@ export const INVOICE_LINE_TYPE_LABEL: Record<InvoiceLineType, string> = {
 
 export const INVOICE_MAX_BYTES = 20 * 1024 * 1024
 
+export const RECEIPT_MAX_BYTES = 20 * 1024 * 1024
+export const RECEIPT_ACCEPT = ".pdf,.jpg,.jpeg,.png,.webp,.heic,.heif,application/pdf,image/jpeg,image/png,image/webp,image/heic,image/heif"
+
+const RECEIPT_CONTENT_TYPES: Record<string, string> = {
+  pdf: "application/pdf",
+  jpg: "image/jpeg",
+  png: "image/png",
+  webp: "image/webp",
+  heic: "image/heic",
+  heif: "image/heif",
+}
+
+/** Normalized storage extension for an accepted receipt file name, or null if the type isn't allowed. */
+export function receiptExtension(fileName: string): string | null {
+  const ext = fileName.toLowerCase().match(/\.([a-z0-9]+)$/)?.[1]
+  if (!ext) return null
+  const normalized = ext === "jpeg" ? "jpg" : ext
+  return normalized in RECEIPT_CONTENT_TYPES ? normalized : null
+}
+
+export function receiptContentType(fileName: string): string | null {
+  const ext = receiptExtension(fileName)
+  return ext ? RECEIPT_CONTENT_TYPES[ext] : null
+}
+
 export interface InvoiceLine {
   id: string
   line_no: number
