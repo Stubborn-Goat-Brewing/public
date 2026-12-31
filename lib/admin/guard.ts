@@ -3,7 +3,7 @@ import { redirect } from "next/navigation"
 import type { SupabaseClient } from "@supabase/supabase-js"
 import { createSessionClient } from "@/lib/supabase/session"
 import { hasAny, type Permission } from "@/lib/admin/permissions"
-import { hasWorkspaceGoogleIdentity } from "@/lib/admin/sso"
+import { hasWorkspaceGoogleIdentity, isStaffEmail } from "@/lib/admin/sso"
 
 export interface AdminSession {
   userId: string
@@ -37,14 +37,18 @@ const loadSession = cache(async (): Promise<AdminSession | "signed_out" | "not_s
     data: { user },
   } = await supabase.auth.getUser()
   if (!user) return "signed_out"
-  if (!hasWorkspaceGoogleIdentity(user)) return "not_staff"
 
-  // Older accounts may still have a password in Supabase Auth. Only accept
-  // sessions that were started through Google (OAuth), so a password sign-in
-  // made directly against the Auth API can't reach the admin portal.
+  // Two ways in: company accounts through Workspace Google (OAuth), everyone
+  // else through an emailed one-time code. Older accounts may still have a
+  // password in Supabase Auth, so password sessions are never accepted, and a
+  // company address can't skip Google by using a code.
   const { data: claimsData } = await supabase.auth.getClaims()
   const amr = (claimsData?.claims as { amr?: { method?: string }[] } | undefined)?.amr ?? []
-  if (!amr.some((entry) => entry.method === "oauth")) return "not_staff"
+  const methods = new Set(amr.map((entry) => entry.method))
+  const viaGoogle = methods.has("oauth") && hasWorkspaceGoogleIdentity(user)
+  const viaEmailCode =
+    (methods.has("otp") || methods.has("magiclink")) && !!user.email_confirmed_at && !isStaffEmail(user.email)
+  if (!viaGoogle && !viaEmailCode) return "not_staff"
 
   const { data } = await supabase.rpc("my_staff_profile")
   const profile = data as StaffProfileRow | null

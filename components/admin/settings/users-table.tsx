@@ -2,7 +2,7 @@
 
 import { useState, useTransition } from "react"
 import { useRouter } from "next/navigation"
-import { Pencil, Plus } from "lucide-react"
+import { Mail, Pencil, Plus } from "lucide-react"
 import { toast } from "sonner"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
@@ -17,7 +17,13 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
-import { createStaffUser, updateStaffUser } from "@/app/admin/settings/user-actions"
+import { createStaffUser, resendStaffInvite, updateStaffUser } from "@/app/admin/settings/user-actions"
+
+const COMPANY_DOMAIN = "@stubborngoatbrewing.com"
+
+function usesGoogle(email: string) {
+  return email.trim().toLowerCase().endsWith(COMPANY_DOMAIN)
+}
 
 /** A null location means the role applies at every location. */
 export interface RoleAssignment {
@@ -115,7 +121,10 @@ export function UsersTable({
                         {u.display_name ?? u.email}
                         {u.user_id === currentUserId ? <span className="ml-2 text-xs text-muted-foreground">(you)</span> : null}
                       </span>
-                      {u.display_name ? <span className="text-xs text-muted-foreground">{u.email}</span> : null}
+                      <span className="text-xs text-muted-foreground">
+                        {u.display_name ? `${u.email} · ` : ""}
+                        {usesGoogle(u.email) ? "Google sign-in" : "Email code sign-in"}
+                      </span>
                     </div>
                   </TableCell>
                   <TableCell>
@@ -201,6 +210,7 @@ function UserDialog({
 }) {
   const router = useRouter()
   const [pending, startTransition] = useTransition()
+  const [inviting, startInvite] = useTransition()
   const [email, setEmail] = useState(user?.email ?? "")
   const [name, setName] = useState(user?.display_name ?? "")
   const [isActive, setIsActive] = useState(user?.is_active ?? true)
@@ -246,11 +256,23 @@ function UserDialog({
         toast.error(result.error ?? "Could not save user.")
         return
       }
-      toast.success(user ? "User updated." : "User added. They can sign in with Google.")
+      toast.success(result.message ?? (user ? "User updated." : "User added."))
       onClose()
       router.refresh()
     })
   }
+
+  function resendInvite() {
+    if (!user) return
+    startInvite(async () => {
+      const result = await resendStaffInvite(user.user_id)
+      if (result.ok) toast.success(result.message ?? "Invite sent.")
+      else toast.error(result.error ?? "Could not send the invite.")
+    })
+  }
+
+  const newEmailUsesCode = !user && email.includes("@") && !usesGoogle(email)
+  const canInvite = !!user && user.is_active && !usesGoogle(user.email)
 
   return (
     <Dialog open onOpenChange={(open) => !open && onClose()}>
@@ -261,7 +283,7 @@ function UserDialog({
             <DialogDescription>
               {user
                 ? "Change this person's name, roles, or access."
-                : "Gives a @stubborngoatbrewing.com Workspace account access. They sign in with Google."}
+                : "Company accounts sign in with Google. Anyone else gets an email invite and signs in with a code we email them."}
             </DialogDescription>
           </DialogHeader>
 
@@ -275,10 +297,28 @@ function UserDialog({
                 autoComplete="off"
                 maxLength={254}
                 value={email}
+                aria-describedby="user-email-hint"
                 onChange={(e) => setEmail(e.target.value)}
               />
+              <p id="user-email-hint" className="text-xs leading-relaxed text-muted-foreground">
+                {newEmailUsesCode
+                  ? "Not a company address, so we'll email them an invite. They'll sign in with an emailed code."
+                  : `${COMPANY_DOMAIN} addresses sign in with Google.`}
+              </p>
             </div>
           )}
+
+          {canInvite ? (
+            <div className="flex items-center justify-between gap-3 rounded-md border border-border p-3">
+              <p className="text-xs leading-relaxed text-muted-foreground">
+                Signs in with an emailed code. Send the invite again if they can&apos;t find it.
+              </p>
+              <Button type="button" variant="outline" size="sm" onClick={resendInvite} disabled={inviting}>
+                <Mail className="h-4 w-4" aria-hidden="true" />
+                {inviting ? "Sending..." : "Send invite again"}
+              </Button>
+            </div>
+          ) : null}
           <div className="flex flex-col gap-1.5">
             <Label htmlFor="user-name">Name</Label>
             <Input id="user-name" maxLength={120} autoComplete="off" value={name} onChange={(e) => setName(e.target.value)} />

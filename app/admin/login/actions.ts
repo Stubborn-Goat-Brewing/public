@@ -2,8 +2,10 @@
 
 import { cookies, headers } from "next/headers"
 import { redirect } from "next/navigation"
+import { z } from "zod"
 import { createSessionClient } from "@/lib/supabase/session"
-import { NEXT_COOKIE, safeNext, STAFF_EMAIL_DOMAIN } from "@/lib/admin/sso"
+import { isStaffEmail, NEXT_COOKIE, safeNext, STAFF_EMAIL_DOMAIN } from "@/lib/admin/sso"
+import { canVerifyCode, clearFailedCodes, recordFailedCode, sendSignInCode } from "@/lib/admin/email-code"
 import { HANDOFF_COOKIE, isHandoffNonce, PREVIEW_HANDOFF_ENABLED, takeHandoff } from "@/lib/admin/preview-handoff"
 
 export interface LoginResult {
@@ -101,6 +103,52 @@ export async function claimPreviewHandoff(nonce: string, nextPath: string | null
     return { error: "Couldn't finish signing in to the preview. Please try again." }
   }
 
+  const next = safeNext(nextPath)
+  return { redirect: next === "/admin" || next.startsWith("/admin/") ? next : "/admin" }
+}
+
+const emailSchema = z.string().trim().toLowerCase().email("Enter a valid email address.").max(254)
+const codeSchema = z.string().trim().regex(/^\d{6,10}$/, "Enter the code from your email.")
+
+/** Emails a sign-in code. The answer is the same whether or not the address belongs to staff. */
+export async function requestEmailCode(rawEmail: string): Promise<{ ok?: true; error?: string }> {
+  const parsed = emailSchema.safeParse(rawEmail)
+  if (!parsed.success) return { error: parsed.error.issues[0]?.message ?? "Enter a valid email address." }
+  const email = parsed.data
+  if (isStaffEmail(email)) return { error: `@${STAFF_EMAIL_DOMAIN} accounts sign in with Google.` }
+
+  const result = await sendSignInCode(email)
+  if (result === "rate_limited") return { error: "Too many codes requested. Wait 15 minutes and try again." }
+  if (result === "failed") return { error: "We couldn't send a code right now. Please try again." }
+  return { ok: true }
+}
+
+export async function verifyEmailCode(rawEmail: string, rawCode: string, nextPath: string | null): Promise<LoginResult> {
+  const email = emailSchema.safeParse(rawEmail)
+  const code = codeSchema.safeParse(rawCode)
+  if (!email.success) return { error: "Enter a valid email address." }
+  if (!code.success) return { error: code.error.issues[0]?.message ?? "Enter the code from your email." }
+  if (isStaffEmail(email.data)) return { error: `@${STAFF_EMAIL_DOMAIN} accounts sign in with Google.` }
+
+  if (!(await canVerifyCode(email.data))) {
+    return { error: "Too many wrong codes. Wait 15 minutes, then request a new code." }
+  }
+
+  const supabase = await createSessionClient()
+  const { error } = await supabase.auth.verifyOtp({ email: email.data, token: code.data, type: "email" })
+  if (error) {
+    await recordFailedCode(email.data)
+    return { error: "That code is wrong or has expired. Check the latest email or request a new code." }
+  }
+
+  const { data } = await supabase.rpc("my_staff_profile")
+  const profile = data as { is_active: boolean; roles: string[] } | null
+  if (!profile || !profile.is_active || profile.roles.length === 0) {
+    await supabase.auth.signOut()
+    return { error: "This account doesn't have access. Ask a manager to add you." }
+  }
+
+  await clearFailedCodes(email.data)
   const next = safeNext(nextPath)
   return { redirect: next === "/admin" || next.startsWith("/admin/") ? next : "/admin" }
 }
