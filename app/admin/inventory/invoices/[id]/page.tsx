@@ -167,7 +167,7 @@ export default async function InvoicePage({ params }: { params: Promise<{ id: st
       supabase
         .from("products")
         .select(
-          "id, brand, name, container_size, units_per_case, order_unit, vendor_id, status, base_unit, item_units(factor, is_purchase_unit, is_count_unit)",
+          "id, brand, name, container_size, units_per_case, order_unit, vendor_id, status, base_unit, item_units!item_units_product_id_fkey(factor, is_purchase_unit, is_count_unit)",
         )
         .order("brand")
         .order("name"),
