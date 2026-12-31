@@ -42,6 +42,8 @@ import {
   INVOICE_LINE_TYPE_LABEL,
   allocatedUnitDiscount,
   costPerEach,
+  eachesPerUnit,
+  type InvoiceUnit,
   formatMoney,
   pctChange,
   reconcileHeader,
@@ -56,6 +58,8 @@ export interface ProductOption {
   id: string
   label: string
   units_per_case: number
+  /** Units ("eaches") in one pound; null when the item isn't measured by weight. */
+  each_per_lb: number | null
   order_unit: "case" | "each" | "either"
   fromVendor: boolean
   discontinued: boolean
@@ -94,7 +98,7 @@ type DraftLine = {
   vendor_item_code: string
   description: string
   quantity: string
-  unit: "case" | "each" | ""
+  unit: InvoiceUnit | ""
   list_unit_price: string
   unit_discount: string
   unit_price: string
@@ -162,7 +166,7 @@ function toDraft(line: InvoiceLine, index: number): DraftLine {
     vendor_item_code: line.vendor_item_code ?? "",
     description: line.description,
     quantity: str(line.quantity),
-    unit: line.unit ?? "",
+    unit: line.unit === "unit" ? (line.unit_name === "lb" ? "lb" : "") : (line.unit ?? ""),
     list_unit_price: str(line.list_unit_price),
     unit_discount: str(line.unit_discount),
     unit_price: str(line.unit_price),
@@ -236,8 +240,10 @@ export function InvoiceReview({
         if (!product) return withPricing(l, patch)
 
         const last = lastPrice[product.id]
-        const unit: "case" | "each" =
+        const unit: InvoiceUnit =
           l.unit || (product.order_unit === "either" ? (last?.unit ?? "case") : product.order_unit)
+        const lastPerUnit = last ? eachesPerUnit(last.unit, product.units_per_case) : null
+        const thisPerUnit = eachesPerUnit(unit, product.units_per_case, product.each_per_lb)
         let filled = false
         if (!l.description.trim()) {
           patch.description = product.label
@@ -251,16 +257,15 @@ export function InvoiceReview({
           patch.unit = unit
           filled = true
         }
-        if (!l.unit_price.trim() && !l.list_unit_price.trim() && last) {
+        if (!l.unit_price.trim() && !l.list_unit_price.trim() && last && lastPerUnit && thisPerUnit) {
           const lastList = last.list_unit_price ?? last.unit_price
-          const upc = Math.max(product.units_per_case, 1)
-          const price = last.unit === unit ? lastList : unit === "case" ? lastList * upc : lastList / upc
+          const price = (lastList / lastPerUnit) * thisPerUnit
           patch.unit_price = fmtPrice(price)
           if (last.list_unit_price !== null) patch.list_unit_price = fmtPrice(price)
           filled = true
         }
         const receivedEach = received[product.id]?.received_qty
-        if (!l.quantity.trim() && receivedEach) {
+        if (!l.quantity.trim() && receivedEach && unit !== "lb") {
           const upc = Math.max(product.units_per_case, 1)
           if (unit === "each") patch.quantity = String(receivedEach)
           else if (receivedEach % upc === 0) patch.quantity = String(receivedEach / upc)
@@ -443,7 +448,7 @@ export function InvoiceReview({
         if (!open) setQuickAdd(null)
       }}
       onAdded={(added) => {
-        const option: ProductOption = { ...added, fromVendor: true, discontinued: false }
+        const option: ProductOption = { ...added, each_per_lb: null, fromVendor: true, discontinued: false }
         setAddedProducts((prev) => [...prev, option])
         if (quickAdd) selectProduct(quickAdd.key, option.id, option)
         setQuickAdd(null)
@@ -646,14 +651,15 @@ export function InvoiceReview({
                     ? allocatedUnitDiscount(invoiceDiscount, lineTotalOf(line), qty, productBase)
                     : 0
                 const netPrice = valid(price) ? price - allocated : null
-                const each = product ? costPerEach(unit, netPrice, product.units_per_case) : null
+                const each = product ? costPerEach(unit, netPrice, product.units_per_case, product.each_per_lb) : null
+                const lbPerEach = unit === "lb" && product?.each_per_lb ? 1 / product.each_per_lb : null
                 const previous = product ? lastPrice[product.id] : undefined
                 const change = previous ? pctChange(previous.cost_per_each, each) : null
                 const mathOff =
                   qty !== null && price !== null && ext !== null && Math.abs(qty * price - ext) > 0.05
                 const rec = product ? received[product.id] : undefined
                 const invoicedEach =
-                  product && qty !== null ? (unit === "case" ? qty * product.units_per_case : qty) : null
+                  product && qty !== null && unit !== "lb" ? (unit === "case" ? qty * product.units_per_case : qty) : null
                 const qtyOff =
                   rec?.received_qty !== null && rec?.received_qty !== undefined && invoicedEach !== null
                     ? invoicedEach !== rec.received_qty
@@ -747,6 +753,9 @@ export function InvoiceReview({
                           <option value="">—</option>
                           <option value="case">Case</option>
                           <option value="each">Each</option>
+                          {line.unit === "lb" || !product || product.each_per_lb !== null ? (
+                            <option value="lb">Pound (lb)</option>
+                          ) : null}
                         </select>
                       </Field>
                       <Field label="List price" id={`${id}-list`} small>
@@ -843,7 +852,7 @@ export function InvoiceReview({
                                   seed: {
                                     description: line.description,
                                     vendor_item_code: line.vendor_item_code,
-                                    unit: line.unit,
+                                    unit: line.unit === "lb" ? "" : line.unit,
                                   },
                                 })
                               }
@@ -860,7 +869,13 @@ export function InvoiceReview({
                               <li className="text-primary">Filled in from the product. Check it against the invoice.</li>
                             ) : null}
                             <li className="text-muted-foreground">
-                              {each !== null ? `${formatMoney(each, 4)} per unit · ${product.units_per_case}/case` : "Set unit and price"}
+                              {each === null
+                                ? unit === "lb"
+                                  ? "This item isn't measured by weight, so it can't be priced per pound"
+                                  : "Set unit and price"
+                                : lbPerEach !== null
+                                  ? `${formatMoney(netPrice, 4)}/lb · ${formatMoney(each, 4)} per unit (${Number(lbPerEach.toFixed(3))} lb) · ${product.units_per_case}/case`
+                                  : `${formatMoney(each, 4)} per unit · ${product.units_per_case}/case`}
                             </li>
                             {allocated > 0 ? (
                               <li className="text-muted-foreground">

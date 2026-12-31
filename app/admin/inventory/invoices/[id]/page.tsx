@@ -24,6 +24,8 @@ import {
   type InvoiceStatus,
   type PaymentMethod,
   type PaymentStatus,
+  basePerEach,
+  poundInBase,
 } from "@/lib/inventory/invoices"
 
 type PaymentValues = {
@@ -157,14 +159,16 @@ export default async function InvoicePage({ params }: { params: Promise<{ id: st
       supabase
         .from("invoice_lines")
         .select(
-          "id, line_no, line_type, vendor_item_code, description, quantity, unit, list_unit_price, unit_discount, unit_price, extended_price, product_id, purchase_order_line_id, match_source",
+          "id, line_no, line_type, vendor_item_code, description, quantity, unit, unit_name, list_unit_price, unit_discount, unit_price, extended_price, product_id, purchase_order_line_id, match_source",
         )
         .eq("invoice_id", id)
         .order("line_no"),
       supabase.from("vendor_products").select("product_id, vendor_item_code").eq("vendor_id", invoice.vendor_id),
       supabase
         .from("products")
-        .select("id, brand, name, container_size, units_per_case, order_unit, vendor_id, status")
+        .select(
+          "id, brand, name, container_size, units_per_case, order_unit, vendor_id, status, base_unit, item_units(factor, is_purchase_unit, is_count_unit)",
+        )
         .order("brand")
         .order("name"),
       supabase
@@ -217,10 +221,20 @@ export default async function InvoicePage({ params }: { params: Promise<{ id: st
       invoice_date: h.invoice_date,
     }
   }
+  const eachesPerLb = (p: NonNullable<typeof products>[number]) => {
+    const lb = poundInBase(p.base_unit)
+    if (lb === null) return null
+    const packs = ((p.item_units ?? []) as { factor: number | string; is_purchase_unit: boolean; is_count_unit: boolean }[]).map(
+      (u) => ({ factor: Number(u.factor), is_purchase_unit: u.is_purchase_unit, is_count_unit: u.is_count_unit }),
+    )
+    const each = basePerEach(p.base_unit, p.units_per_case, packs)
+    return each > 0 ? lb / each : null
+  }
   const productOptions: ProductOption[] = (products ?? []).map((p) => ({
     id: p.id,
     label: `${p.brand} ${p.name} (${p.container_size})`,
     units_per_case: p.units_per_case,
+    each_per_lb: eachesPerLb(p),
     order_unit: p.order_unit as ProductOption["order_unit"],
     fromVendor: p.vendor_id === invoice.vendor_id || codeByProduct.has(p.id),
     discontinued: p.status !== "carry",
