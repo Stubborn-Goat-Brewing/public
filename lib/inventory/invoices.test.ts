@@ -1,5 +1,41 @@
 import { describe, expect, it } from "vitest"
-import { allocatedUnitDiscount, costPerEach, normalizeInvoiceNumber, reconcileHeader } from "./invoices"
+import {
+  allocatedUnitDiscount,
+  basePerEach,
+  costPerEach,
+  eachesPerUnit,
+  normalizeInvoiceNumber,
+  poundInBase,
+  reconcileHeader,
+} from "./invoices"
+
+describe("pound-priced lines", () => {
+  const beefPacks = [
+    { factor: 640, is_purchase_unit: true, is_count_unit: true },
+    { factor: 160, is_purchase_unit: false, is_count_unit: true },
+  ]
+  it("knows how many base units a pound is for weight items only", () => {
+    expect(poundInBase("oz_wt")).toBeCloseTo(16, 6)
+    expect(poundInBase("lb")).toBe(1)
+    expect(poundInBase("g")).toBeCloseTo(453.59237, 4)
+    expect(poundInBase("fl_oz")).toBeNull()
+    expect(poundInBase("each")).toBeNull()
+  })
+  it("prices a catch-weight chub from a per-pound invoice price", () => {
+    const each = basePerEach("oz_wt", 4, beefPacks)
+    expect(each).toBe(160)
+    const eachPerLb = (poundInBase("oz_wt") as number) / each
+    expect(eachesPerUnit("lb", 4, eachPerLb)).toBeCloseTo(0.1, 6)
+    expect(costPerEach("lb", 4.059, 4, eachPerLb)).toBeCloseTo(40.59, 4)
+  })
+  it("can't price per pound without a weight conversion", () => {
+    expect(costPerEach("lb", 4.059, 4, null)).toBeNull()
+  })
+  it("keeps case and each pricing unchanged", () => {
+    expect(costPerEach("case", 48, 4)).toBe(12)
+    expect(costPerEach("each", 12, 4)).toBe(12)
+  })
+})
 
 describe("normalizeInvoiceNumber", () => {
   it("treats INV-0042 and inv 42 as the same number", () => {

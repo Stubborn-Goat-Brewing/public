@@ -1,3 +1,5 @@
+import { UNIT_CATALOG, type BaseUnit } from "./units"
+
 export const INVOICE_STATUSES = ["uploading", "extracting", "needs_review", "disputed", "approved", "failed"] as const
 export type InvoiceStatus = (typeof INVOICE_STATUSES)[number]
 
@@ -91,7 +93,8 @@ export interface InvoiceLine {
   vendor_item_code: string | null
   description: string
   quantity: number | null
-  unit: "case" | "each" | null
+  unit: "case" | "each" | "unit" | null
+  unit_name: string | null
   list_unit_price: number | null
   unit_discount: number | null
   unit_price: number | null
@@ -111,10 +114,47 @@ export function formatMoney(value: number | null | undefined, digits = 2): strin
   })
 }
 
-/** Cost of a single unit (bottle/can/keg) from a case or each price. */
-export function costPerEach(unit: "case" | "each" | null, unitPrice: number | null, unitsPerCase: number): number | null {
-  if (unitPrice === null || unit === null) return null
-  return unit === "case" ? unitPrice / Math.max(unitsPerCase, 1) : unitPrice
+/** Units an invoice line can be priced in. "lb" is stored as a custom unit (unit 'unit', unit_name 'lb'). */
+export type InvoiceUnit = "case" | "each" | "lb"
+
+/** How many invoiced "eaches" one line unit holds, or null when it can't be converted. */
+export function eachesPerUnit(unit: InvoiceUnit | null, unitsPerCase: number, eachesPerLb: number | null = null): number | null {
+  if (unit === "case") return Math.max(unitsPerCase, 1)
+  if (unit === "each") return 1
+  if (unit === "lb") return eachesPerLb && eachesPerLb > 0 ? eachesPerLb : null
+  return null
+}
+
+/** Cost of a single unit (bottle/can/chub) from a case, each, or per-pound price. */
+export function costPerEach(
+  unit: InvoiceUnit | null,
+  unitPrice: number | null,
+  unitsPerCase: number,
+  eachesPerLb: number | null = null,
+): number | null {
+  if (unitPrice === null) return null
+  const k = eachesPerUnit(unit, unitsPerCase, eachesPerLb)
+  return k ? unitPrice / k : null
+}
+
+/** Base units in one pound, or null when the item isn't measured by weight. */
+export function poundInBase(baseUnit: string | null | undefined): number | null {
+  const def = baseUnit ? UNIT_CATALOG[baseUnit as BaseUnit] : undefined
+  if (!def || def.dimension !== "weight") return null
+  return UNIT_CATALOG.lb.toCanonical / def.toCanonical
+}
+
+/** Base units one invoiced "each" holds. Mirrors public._legacy_each_factor. */
+export function basePerEach(
+  baseUnit: string,
+  unitsPerCase: number | null,
+  packs: { factor: number; is_purchase_unit: boolean; is_count_unit: boolean }[],
+): number {
+  if (baseUnit === "each") return 1
+  const buyPack = packs.filter((u) => u.is_purchase_unit).sort((a, b) => b.factor - a.factor)[0]
+  if (buyPack && unitsPerCase) return buyPack.factor / unitsPerCase
+  const smallest = packs.filter((u) => u.is_count_unit).sort((a, b) => a.factor - b.factor)[0]
+  return smallest ? smallest.factor : 1
 }
 
 /**

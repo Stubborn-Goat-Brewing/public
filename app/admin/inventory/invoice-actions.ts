@@ -3,7 +3,7 @@
 import { revalidatePath } from "next/cache"
 import { z } from "zod"
 import { getAdminSession } from "@/lib/admin/guard"
-import { INVOICE_LINE_TYPES, INVOICE_MAX_BYTES } from "@/lib/inventory/invoices"
+import { INVOICE_LINE_TYPES, INVOICE_MAX_BYTES, poundInBase } from "@/lib/inventory/invoices"
 import { createQuickProduct, quickAddFields, type QuickAddResult } from "@/lib/inventory/quick-add-product"
 
 type Result = { ok: boolean; error?: string; id?: string }
@@ -83,7 +83,7 @@ const lineSchema = z
       .transform((v) => v || null),
     description: z.string().trim().min(1, "Every line needs a description.").max(300),
     quantity: z.number().min(-100_000).max(100_000).nullable(),
-    unit: z.enum(["case", "each"]).nullable(),
+    unit: z.enum(["case", "each", "lb"]).nullable(),
     list_unit_price: z.number().min(-100_000).max(100_000).nullable(),
     unit_discount: z.number().min(0, "Enter line discounts as a positive amount.").max(100_000).nullable(),
     unit_price: z.number().min(-100_000).max(100_000).nullable(),
@@ -162,16 +162,39 @@ export async function saveInvoiceReview(input: unknown): Promise<Result> {
     if (!orderLineByProduct.has(l.product_id as string)) orderLineByProduct.set(l.product_id as string, l.id as string)
   }
 
+  // Pound lines are stored as a custom unit sized in the item's own weight base, derived here from the product.
+  const lbProductIds = [
+    ...new Set(lines.filter((l) => l.unit === "lb" && l.line_type === "product" && l.product_id).map((l) => l.product_id as string)),
+  ]
+  const { data: lbProducts } = lbProductIds.length
+    ? await supabase.from("products").select("id, base_unit").in("id", lbProductIds)
+    : { data: [] as { id: string; base_unit: string }[] }
+  const poundFactor = new Map((lbProducts ?? []).map((p) => [p.id as string, poundInBase(p.base_unit as string)]))
+  const notByWeight = lines.find(
+    (l) => l.unit === "lb" && l.line_type === "product" && l.product_id && !poundFactor.get(l.product_id),
+  )
+  if (notByWeight) {
+    return {
+      ok: false,
+      error: `"${notByWeight.description}" isn't measured by weight, so it can't be priced per pound. Use Case or Each, or change the item's base unit to a weight.`,
+    }
+  }
+
   const { data: existing } = await supabase.from("invoice_lines").select("id").eq("invoice_id", invoiceId)
 
   if (lines.length) {
     const { error } = await supabase.from("invoice_lines").insert(
       lines.map((l, i) => {
         const productId = l.line_type === "product" ? l.product_id : null
+        const unitColumns =
+          l.unit === "lb"
+            ? { unit: "unit", unit_name: "lb", unit_factor: (productId && poundFactor.get(productId)) || 1 }
+            : { unit: l.unit }
         return {
           invoice_id: invoiceId,
           line_no: i + 1,
           ...l,
+          ...unitColumns,
           product_id: productId,
           match_source: productId ? l.match_source ?? "manual" : null,
           purchase_order_line_id: productId ? (orderLineByProduct.get(productId) ?? null) : null,
